@@ -1,0 +1,41 @@
+# The latest state of the repository
+pkgname=diptych-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='The Greek and Latin classics, facing their translations'
+arch=(x86_64)
+url='https://github.com/kyrenaios/diptych'
+license=(MIT)
+depends=(gtk4 libadwaita tar xz)
+makedepends=(cargo git glib2-devel)
+optdepends=(
+	'otf-gfs: the typefaces for Greek'
+	'ebgaramond-otf: the typeface for Latin and translations'
+	'ttf-fira-sans: the typeface of the interface'
+	'claude-code: answers by Claude'
+)
+provides=(diptych)
+conflicts=(diptych)
+options=(!lto)
+source=("git+$url.git")
+sha256sums=(SKIP)
+
+pkgver() {
+	cd diptych
+	printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+	cd diptych
+	make build
+}
+
+check() {
+	cd diptych
+	make check
+}
+
+package() {
+	cd diptych
+	make install DESTDIR="$pkgdir" PREFIX=/usr UNITDIR=/usr/lib/systemd/user
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- An open diptych: the original on one leaf, the translation on the other -->
+  <rect x="10" y="20" width="53" height="90" rx="6" fill="#5b3a21"/>
+  <rect x="65" y="20" width="53" height="90" rx="6" fill="#5b3a21"/>
+  <rect x="16" y="26" width="41" height="78" rx="2" fill="#073642"/>
+  <rect x="71" y="26" width="41" height="78" rx="2" fill="#fdf6e3"/>
+  <g fill="#d9a441"><rect x="58" y="36" width="12" height="7" rx="3.5"/><rect x="58" y="87" width="12" height="7" rx="3.5"/></g>
+  <path d="M25 66 36.500 36 48 66M29.500 56H43.500" fill="none" stroke="#fdf6e3" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"/>
+  <g stroke="#2aa198" stroke-width="3" stroke-linecap="round"><path d="M24 78H49M24 86H45M24 94H48"/></g>
+  <g stroke="#586e75" stroke-width="3" stroke-linecap="round"><path d="M79 38H104M79 46H100M79 54H103M79 62H97M79 78H104M79 86H99M79 94H103"/></g>
+</svg>

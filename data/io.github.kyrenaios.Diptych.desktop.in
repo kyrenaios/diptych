@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Diptych
+GenericName=Reader of the classics
+Comment=The Greek and Latin classics, facing their translations
+Exec=@bindir@/diptych
+Icon=diptych
+Terminal=false
+Categories=Education;Literature;
+Keywords=Greek;Latin;classics;Homer;dictionary;
+StartupWMClass=diptych

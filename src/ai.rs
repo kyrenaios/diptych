@@ -108,10 +108,15 @@ pub fn prompt(page: &Page, mode: usize, earlier: &[(String, String)], question: 
          If the passage does not answer the question, say so before drawing on general knowledge. \
          Put every Greek or Latin word or phrase of the original that you quote between backticks, e.g. `λόγος` or `arma virumque`, \
          and nothing else: no translations, terms or citations. \
-         Answer in the language of the question, in light Markdown, without tables. {}",
+         Answer in the language of the question, in light Markdown, without tables. \
+         Only if the reader asks for notes or annotations on the text, end with them in a block that opens with {} on a line of its own \
+         and closes with ```, holding a JSON array of objects: {{\"place\": the number of the line, \"quote\": the words it is about, copied \
+         exactly from that one line, or \"\" for the whole line, \"note\": the note itself, short}}. Then do not repeat the notes \
+         in the answer: say in a sentence what they cover. {}",
         page.author,
         page.title,
         page.rows.iter().flat_map(Row::markers).next().unwrap_or("1.1"),
+        crate::notes::FENCE,
         MODES[mode.min(MODES.len() - 1)].1,
     );
     let mut input = String::from("<passage>\n");

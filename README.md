@@ -10,6 +10,8 @@ The Greek and Latin classics on your desktop, each facing its translation.
   Lewis and Short: inflected forms are recognised
 - Ask an AI about the passage: answers cite its lines, and each citation is
   checked against the text
+- Underline words or lines and add notes, your own or proposed by the AI
+- Save a question with its answer, to open again without the AI
 - Favorite authors and works
 - Solarized, Sepia, Nord and Gruvbox palettes, or the system's colours, and
   your choice of typefaces, among them those of the Greek Font Society
@@ -56,12 +58,29 @@ Answers come through a command-line program that you have set up and logged in
 to: `agy` for Gemini and others, or `claude` for Claude. The passage and your
 question are sent to that service.
 
+Each answer can be saved. The question then comes first among the suggestions
+of that passage, and opens with its answer at once.
+
+## Take notes
+
+Select words in the text, or click a line number and Shift-click another, then
+choose Underline or Add note. A click on an underline shows its note, and all
+of them are in the Notes tab.
+
+You can also ask for notes, such as "annotate the difficult forms". The AI
+proposes them, each is looked for in the passage, and you choose which to add.
+
+Your notes and saved questions are in `~/.local/share/diptych/notes.sqlite`.
+That is the file to back up: everything else can be downloaded again.
+
 ## Keys
 
 | Key | |
 |---|---|
 | Ctrl+K | Go to a work |
 | Ctrl+L | Ask about the passage |
+| Ctrl+U, Ctrl+M | Underline what is selected, or add a note |
+| Ctrl+Enter | Save the note |
 | Alt+Left, Alt+Right | Previous and next page |
 | Ctrl+Plus, Ctrl+Minus | Larger and smaller text |
 | F9, F10 | Show or hide the panes |

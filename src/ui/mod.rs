@@ -2,6 +2,7 @@
 //! source.
 
 mod about;
+mod annotate;
 mod appearance;
 mod ask;
 mod dictionary;
@@ -12,6 +13,7 @@ mod sides;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
+use diptych::notes::Notes;
 use diptych::parse::{Author, Page};
 use diptych::settings::{COMPANION, LIBRARY, Settings};
 use diptych::store::{self, Store};
@@ -23,6 +25,8 @@ use std::time::Duration;
 pub struct Ui {
     pub settings: RefCell<Settings>,
     pub store: Store,
+    pub notes: Notes,
+    pub desk: annotate::Desk,
     pub css: gtk::CssProvider,
     pub window: adw::ApplicationWindow,
     pub library: adw::OverlaySplitView,
@@ -84,6 +88,15 @@ pub fn open(app: &adw::Application, page: Option<String>) {
             return;
         }
     };
+    let own = store::default_path().with_file_name("notes.sqlite");
+    let notes = match Notes::open(&own) {
+        Ok(notes) => notes,
+        Err(e) => {
+            eprintln!("diptych: {}: {e}", own.display());
+            app.quit();
+            return;
+        }
+    };
     let settings = Settings::load();
     let css = gtk::CssProvider::new();
     if let Some(display) = gdk::Display::default() {
@@ -134,6 +147,8 @@ pub fn open(app: &adw::Application, page: Option<String>) {
     let ui = Rc::new(Ui {
         settings: RefCell::new(settings),
         store,
+        notes,
+        desk: Default::default(),
         css,
         window,
         library,
@@ -175,7 +190,9 @@ pub fn open(app: &adw::Application, page: Option<String>) {
     let window = ui.window.clone();
     let alive = RefCell::new(Some(ui));
     window.connect_close_request(move |_| {
-        alive.take();
+        if let Some(ui) = alive.take() {
+            annotate::finish(&ui);
+        }
         glib::Propagation::Proceed
     });
 }
@@ -219,6 +236,7 @@ impl Ui {
         // Notes and answers have the typeface and colours in their markup
         if looks(&self.settings.borrow()) != before {
             ask::show_notes(self);
+            annotate::refresh(self);
             ask::repaint(self);
         }
     }
@@ -282,6 +300,8 @@ impl Ui {
         action("previous", &["<Alt>Left", "<Control>Page_Up"], |ui| ui.turn_page(-1));
         action("larger", &["<Control>plus", "<Control>equal"], |ui| ui.zoom(1.0));
         action("smaller", &["<Control>minus"], |ui| ui.zoom(-1.0));
+        action("underline", &["<Control>u"], annotate::underline);
+        action("note", &["<Control>m"], annotate::write);
         action("quit", &["<Control>q"], |ui| ui.window.close());
     }
 
@@ -329,10 +349,12 @@ impl Ui {
             self.reader.say("This page could not be read", urn);
             return true;
         };
+        annotate::finish(self);
         let page = Rc::new(page);
         self.page.replace(Some(page.clone()));
         reader::show(self, &page);
         ask::show_notes(self);
+        annotate::refresh(self);
         ask::clear(self);
         self.window.set_title(Some(&format!("{}, {} — Diptych", page.author, page.title)));
         self.settings.borrow_mut().last = urn.into();

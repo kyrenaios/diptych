@@ -119,7 +119,7 @@ popover > arrow { box-shadow: none; }
 
 const SQUARE: &str = "
 * { border-radius: 0; }
-.row, .question, .composer, .swatch { border-radius: 0; }
+.row, .question, .composer, .swatch, .proposal { border-radius: 0; }
 ";
 
 const STYLE: &str = "
@@ -138,6 +138,14 @@ row .star.on, row:hover .star.on { opacity: 1; color: var(--accent-color); }
 .row.prose { padding: 7px 10px; }
 .row:hover { background: alpha(currentColor, 0.05); }
 .row.lit { background: alpha(var(--accent-bg-color), 0.22); }
+.row.chosen { background: alpha(var(--accent-bg-color), 0.16); }
+.row.noted { background-image: linear-gradient(to right, var(--accent-bg-color) 3px, transparent 3px); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.marker.quiet { opacity: 0; transition: opacity 120ms; }
+.row:hover .marker.quiet, .row.chosen .marker.quiet { opacity: 0.6; }
+.few { padding: 4px; }
+.act { padding: 2px 8px; font-size: 0.9em; }
+.proposal { background: alpha(currentColor, 0.05); border-radius: 10px; padding: 8px 10px; }
+.saved { color: var(--accent-color); }
 .rule { background: alpha(currentColor, 0.18); min-height: 1px; }
 .row.stacked { padding: 6px 10px; }
 .credit { font-size: 0.85em; opacity: 0.6; }

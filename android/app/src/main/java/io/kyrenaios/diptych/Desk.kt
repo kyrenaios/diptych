@@ -1,0 +1,200 @@
+package io.kyrenaios.diptych
+
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.*
+import io.kyrenaios.diptych.core.*
+import java.io.File
+import kotlinx.coroutines.*
+
+class App : Application() {
+    val desk by lazy { Desk(this) }
+}
+
+/** The texts there are: all of them, or the Homer that comes with the app. */
+class Shelves(val library: Texts, val authors: List<Author>, val whole: Boolean)
+
+/** The passage being read. */
+class Reading(
+    val passage: Passage,
+    /** The names of all passages of the work. */
+    val names: List<String>,
+) {
+    val work = passage.work()
+    val name = passage.name()
+    val title = passage.title()
+    val author = passage.author()
+    val greek = passage.greek()
+    val lines = passage.lines()
+    val at = names.indexOf(name)
+    var entries by mutableStateOf(emptyList<Entry>())
+}
+
+data class Recent(val work: String, val name: String, val author: String, val title: String)
+
+enum class Screen { Shelves, Work, Face, AddFace }
+
+/** All that the app holds, for as long as it runs: the screens only show it. */
+class Desk(val context: Context) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val settings = Settings(context.getSharedPreferences("diptych", Context.MODE_PRIVATE))
+    val faces = Faces(File(context.filesDir, "fonts"))
+
+    // Large, and to be had again: not for the backup, which would be too big
+    val textsFile = File(context.noBackupFilesDir, "texts.sqlite")
+    val lexiconFile = File(context.noBackupFilesDir, "dictionaries.sqlite")
+
+    var shelves by mutableStateOf<Shelves?>(null)
+        private set
+    var lexicon by mutableStateOf<Lexicon?>(null)
+        private set
+    var reading by mutableStateOf<Reading?>(null)
+        private set
+    /** Something that went wrong, to be said once. */
+    var trouble by mutableStateOf<String?>(null)
+
+    /** The screens over the reader. */
+    val screens = mutableStateListOf<Screen>()
+    /** Whose passages are listed. */
+    var listed by mutableStateOf<Work?>(null)
+    /** Which typeface is being chosen. */
+    var choosing by mutableStateOf(Role.Greek)
+
+    private val notebook by lazy { Notebook.open(File(context.filesDir, "notes.sqlite").path) }
+    private val starting = scope.launch { open() }
+
+    suspend fun ready() = starting.join()
+
+    /** Open the files that are there, and the passage read last. */
+    private suspend fun open() {
+        openTexts()
+        openLexicon()
+        val last = recent().firstOrNull()
+        if (last == null || !read(last.work, last.name, settings.row, settings.offset)) begin()
+    }
+
+    /** The beginning of the Iliad. */
+    private suspend fun begin() {
+        val works = shelves?.authors.orEmpty().flatMap { it.works }
+        val first = works.firstOrNull { it.title == "Iliad" } ?: works.firstOrNull() ?: return
+        read(first.id, null)
+    }
+
+    suspend fun openTexts() {
+        shelves = withContext(Dispatchers.IO) {
+            val whole = if (textsFile.exists()) runCatching { Texts.open(textsFile.path) }.onFailure { say(it) }.getOrNull() else null
+            runCatching {
+                val library = whole ?: Texts.open(homer().path)
+                Shelves(library, library.authors(), whole != null)
+            }.onFailure { say(it) }.getOrNull()
+        }
+    }
+
+    suspend fun openLexicon() {
+        lexicon = withContext(Dispatchers.IO) {
+            if (lexiconFile.exists()) runCatching { Lexicon.open(lexiconFile.path) }.onFailure { say(it) }.getOrNull() else null
+        }
+    }
+
+    /** SQLite needs a file, which what is in the package is not. */
+    private fun homer(): File {
+        val made = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        val file = File(context.noBackupFilesDir, "homer-$made.sqlite")
+        if (!file.exists()) {
+            context.noBackupFilesDir.listFiles { f -> f.name.startsWith("homer-") }?.forEach { it.delete() }
+            val part = File(file.path + ".part")
+            context.assets.open("homer.sqlite").use { from -> part.outputStream().use { from.copyTo(it) } }
+            check(part.renameTo(file))
+        }
+        return file
+    }
+
+    /** Open a passage, or the first of the work. False if it is not there. */
+    suspend fun read(work: String, name: String?, row: Int = 0, offset: Int = 0): Boolean {
+        val library = shelves?.library ?: return false
+        val got = withContext(Dispatchers.IO) {
+            runCatching {
+                val names = library.passages(work)
+                val passage = (name ?: names.firstOrNull())?.let { library.passage(work, it) } ?: return@runCatching null
+                Reading(passage, names).also { it.entries = notebook.on(passage, library) }
+            }.onFailure { say(it) }.getOrNull()
+        } ?: return false
+        settings.row = row
+        settings.offset = offset
+        reading = got
+        val now = Recent(got.work, got.name, got.author, got.title)
+        settings.recent = (listOf(now) + recent().filter { it.work != now.work }).take(8)
+            .joinToString("\n") { "${it.work}\t${it.name}\t${it.author}\t${it.title}" }
+        return true
+    }
+
+    fun recent() = settings.recent.lines().mapNotNull { line ->
+        line.split('\t').takeIf { it.size == 4 }?.let { Recent(it[0], it[1], it[2], it[3]) }
+    }
+
+    /** Go on or back by so many passages. */
+    fun turn(by: Int) {
+        val r = reading ?: return
+        r.names.getOrNull(r.at + by)?.let { scope.launch { read(r.work, it) } }
+    }
+
+    /** Open from a list, and show the reader. */
+    fun openFrom(work: String, name: String?) {
+        scope.launch { if (read(work, name)) screens.clear() else say("This passage is not among the texts on this phone.") }
+    }
+
+    /** Go to a reference in the work that is being read. False if there is none. */
+    suspend fun goTo(reference: String): Boolean {
+        val r = reading ?: return false
+        val wanted = reference.trim()
+        r.passage.find(wanted)?.let { return read(r.work, r.name, it.toInt() + 1) }
+        val name = r.names.firstOrNull { it == wanted } ?: seek(r.names, wanted) ?: return false
+        if (!read(r.work, name)) return false
+        reading?.passage?.find(wanted)?.let { read(r.work, name, it.toInt() + 1) }
+        return true
+    }
+
+    fun favourites() = settings.favourites.lines().filter { it.isNotEmpty() }.toSet()
+
+    fun favour(key: String) {
+        val now = favourites()
+        settings.favourites = (if (key in now) now - key else now + key).joinToString("\n")
+    }
+
+    /** Something with the notes, and then what they are now. */
+    private fun note(what: Notebook.(Reading, Texts) -> Unit) {
+        val r = reading ?: return
+        val library = shelves?.library ?: return
+        scope.launch {
+            r.entries = withContext(Dispatchers.IO) {
+                runCatching { notebook.what(r, library) }.onFailure { say(it) }
+                runCatching { notebook.on(r.passage, library) }.getOrDefault(r.entries)
+            }
+        }
+    }
+
+    fun addNote(on: Choice?, body: String, model: String = "") = note { r, _ -> add(r.passage, on, body, model) }
+    fun rewriteNote(id: Long, body: String) = note { r, library -> rewrite(r.passage, library, id, body) }
+    fun deleteNote(id: Long) = note { _, _ -> delete(id) }
+
+    fun say(what: String) { scope.launch { trouble = what } }
+    private fun say(what: Throwable) = say(what.message ?: what.toString())
+}
+
+/**
+ * The passage that a reference is in, by its numbers: the last that does not
+ * begin after it. None if the reference is before the first or has no number.
+ */
+fun seek(names: List<String>, reference: String): String? {
+    fun numbers(s: String) = Regex("\\d+").findAll(s).map { it.value.toLong() }.toList()
+    fun before(a: List<Long>, b: List<Long>): Boolean {
+        for (i in 0 until minOf(a.size, b.size)) if (a[i] != b[i]) return a[i] < b[i]
+        return true
+    }
+    val wanted = numbers(reference.substringBefore('-').substringBefore('–'))
+    if (wanted.isEmpty()) return null
+    return names.lastOrNull { name -> numbers(name.substringBefore('-')).let { it.isNotEmpty() && before(it, wanted) } }
+}
+
+/** A name of a passage for the screen: 1.1 – 1.69. */
+fun shownName(name: String) = name.replace("-", " – ")

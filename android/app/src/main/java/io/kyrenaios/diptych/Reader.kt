@@ -1,0 +1,325 @@
+package io.kyrenaios.diptych
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.kyrenaios.diptych.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private enum class Sheet { Appearance, Passages, Notes, Write }
+
+@Composable
+fun look(desk: Desk, greek: Boolean): Look {
+    val s = desk.settings
+    val latin = desk.faces.of(s.latinFace, Role.Latin).family
+    val original = if (greek) desk.faces.of(s.greekFace, Role.Greek).family else latin
+    return Look(original, latin, desk.faces.of(s.titleFace, Role.Title).family, greek, s.original, s.translation, s.spacing)
+}
+
+@Composable
+fun ReaderScreen(desk: Desk) {
+    val reading = desk.reading
+    if (reading == null) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+    val settings = desk.settings
+    val look = look(desk, reading.greek)
+    var turned by remember(reading) { mutableStateOf(false) }
+    var chosen by remember(reading) { mutableStateOf<Choice?>(null) }
+    var held by remember(reading) { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    val word = chosen?.takeIf { !held && it.side == Side.SOURCE }
+
+    BackHandler(chosen != null || (settings.flips && turned)) { if (chosen != null) chosen = null else turned = false }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = { IconButton({ desk.screens.add(Screen.Shelves) }) { Icon(Icons.books, "Library") } },
+                actions = {
+                    TextButton({ sheet = Sheet.Appearance }) { Text("Aa", fontFamily = look.latin, fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurface) }
+                },
+            )
+        },
+        bottomBar = {
+            val c = chosen
+            if (c != null && word == null) ChoiceBar(
+                onUnderline = { desk.addNote(c, ""); chosen = null },
+                onNote = { sheet = Sheet.Write },
+                onClear = { chosen = null },
+            ) else BottomAppBar {
+                IconButton({ desk.turn(-1) }, enabled = reading.at > 0) { Icon(Icons.left, "Previous passage") }
+                TextButton({ sheet = Sheet.Passages }, Modifier.weight(1f, false)) {
+                    Text(shownName(reading.name), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+                    Icon(Icons.down, "Choose a passage", Modifier.padding(start = 4.dp).size(18.dp), MaterialTheme.colorScheme.onSurface)
+                }
+                IconButton({ desk.turn(1) }, enabled = reading.at in 0 until reading.names.lastIndex) { Icon(Icons.right, "Next passage") }
+                Spacer(Modifier.weight(.01f))
+                if (settings.flips) FilledTonalIconButton({ chosen = null; turned = !turned }) {
+                    Icon(Icons.flip, if (turned) "Show the original" else "Show the translation")
+                }
+                IconButton({ sheet = Sheet.Notes }, Modifier.padding(end = 8.dp)) { Icon(Icons.notes, "Notes") }
+            }
+        },
+    ) { inside ->
+        key(reading) {
+            Leaf(
+                reading, look, reading.entries.flatMap { it.marks }, settings.row to settings.offset,
+                { row, offset -> settings.row = row; settings.offset = offset },
+                settings.flips, turned, { turned = it }, chosen, { c, h -> chosen = c; held = h },
+                Modifier.padding(inside).fillMaxSize(),
+            )
+        }
+    }
+
+    if (word != null) WordSheet(desk, reading, word, look, onNote = { held = true; sheet = Sheet.Write }, onClose = { chosen = null })
+    when (sheet) {
+        Sheet.Appearance -> AppearanceSheet(desk) { sheet = null }
+        Sheet.Passages -> PassageSheet(desk, reading) { sheet = null }
+        Sheet.Notes -> NotesSheet(desk, reading, look) { sheet = null }
+        Sheet.Write -> WriteSheet(chosen, look, "", { sheet = null }) { desk.addNote(chosen, it); chosen = null; sheet = null }
+        null -> {}
+    }
+}
+
+/** What can be done with the words that were chosen. */
+@Composable
+private fun ChoiceBar(onUnderline: () -> Unit, onNote: () -> Unit, onClear: () -> Unit) = BottomAppBar {
+    @Composable
+    fun action(name: String, icon: androidx.compose.ui.graphics.vector.ImageVector, act: () -> Unit) = TextButton(act) {
+        Icon(icon, null, Modifier.size(20.dp))
+        Text(name, Modifier.padding(start = 8.dp))
+    }
+    action("Underline", Icons.underline, onUnderline)
+    action("Note", Icons.note, onNote)
+    Spacer(Modifier.weight(1f))
+    IconButton(onClear) { Icon(Icons.close, "Clear the choice") }
+}
+
+/** A run of an entry or an answer, in the typefaces of the reader. */
+fun spelled(spans: List<Span>, greek: androidx.compose.ui.text.font.FontFamily, aside: Color) = buildAnnotatedString {
+    for (s in spans) withStyle(
+        SpanStyle(
+            color = if (s.aside) aside else Color.Unspecified,
+            fontFamily = if (s.greek) greek else null,
+            fontWeight = if (s.bold) FontWeight.Bold else null,
+            // Greek has no italic of its own in most of the typefaces
+            fontStyle = if (s.italic && !s.greek) FontStyle.Italic else null,
+        ),
+    ) { append(s.text) }
+}
+
+/** What the dictionaries say of a word. */
+@Composable
+private fun WordSheet(desk: Desk, reading: Reading, word: Choice, look: Look, onNote: () -> Unit, onClose: () -> Unit) {
+    val lexicon = desk.lexicon
+    val greek = desk.faces.of(desk.settings.greekFace, Role.Greek).family
+    val found by produceState<Found?>(null, word.text, lexicon) {
+        value = lexicon?.let { withContext(Dispatchers.IO) { runCatching { it.find(word.text, reading.greek) }.getOrNull() } }
+    }
+    var open by remember(word.text) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(found) { open = found?.lemmas?.firstOrNull()?.entry }
+    ModalBottomSheet(onClose, scrimColor = Color.Transparent) {
+        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 460.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(word.text, Modifier.weight(1f), fontFamily = look.original, fontSize = 30.sp)
+                IconButton({ desk.addNote(word, ""); onClose() }) { Icon(Icons.underline, "Underline") }
+                IconButton(onNote) { Icon(Icons.note, "Write a note") }
+            }
+            val lemmas = found?.lemmas
+            when {
+                lexicon == null -> Text("The dictionaries are not on this phone yet.", Modifier.padding(vertical = 16.dp))
+                lemmas == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
+                lemmas.isEmpty() -> Text("Neither this form nor one like it is in the dictionary.", Modifier.padding(vertical = 16.dp))
+                else -> LazyColumn(Modifier.weight(1f, false), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    if (found?.loosely == true) item { Text("With other accents:", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    for (lemma in lemmas) {
+                        item {
+                            Column(Modifier.fillMaxWidth().clickable { open = if (open == lemma.entry) null else lemma.entry }.padding(vertical = 8.dp)) {
+                                Text(buildAnnotatedString {
+                                    withStyle(SpanStyle(fontFamily = look.original, fontSize = 21.sp)) { append(lemma.head) }
+                                    if (lemma.gloss.isNotEmpty()) withStyle(SpanStyle(fontFamily = look.latin, fontSize = 18.sp, fontStyle = FontStyle.Italic)) { append("  ${lemma.gloss}") }
+                                })
+                                lemma.parses.forEach { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium) }
+                            }
+                        }
+                        if (open == lemma.entry) item { EntryText(lexicon, reading.greek, lemma.entry, greek, look) }
+                    }
+                    item {
+                        Text(
+                            (if (reading.greek) "Liddell–Scott–Jones" else "Lewis and Short") + ", by Perseus and Logeion, CC BY-SA 4.0",
+                            Modifier.padding(top = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryText(lexicon: Lexicon, isGreek: Boolean, entry: Long, greek: androidx.compose.ui.text.font.FontFamily, look: Look) {
+    val senses by produceState(emptyList<Sense>(), entry) { value = withContext(Dispatchers.IO) { lexicon.entry(isGreek, entry) } }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (s in senses) Row(Modifier.padding(start = (s.level.toInt().coerceAtMost(4) * 10).dp)) {
+            if (s.label.isNotEmpty()) Text(s.label, Modifier.padding(end = 8.dp), MaterialTheme.colorScheme.secondary, fontFamily = look.latin, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(spelled(s.spans, greek, MaterialTheme.colorScheme.onSurfaceVariant), fontFamily = look.latin, fontSize = 17.sp, lineHeight = 23.sp)
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSheet(desk: Desk, onClose: () -> Unit) = ModalBottomSheet(onClose, scrimColor = Color.Transparent) {
+    val s = desk.settings
+    Column(Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            SegmentedButton(!s.flips, { s.flips = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Parallel") }
+            SegmentedButton(s.flips, { s.flips = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Original only") }
+        }
+        if (s.flips) Text("Swipe sideways to turn the page over to the translation.", Modifier.padding(bottom = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Measure("Original", s.original, 14f..36f, "%.0f") { s.original = Math.round(it).toFloat() }
+        Measure("Translation", s.translation, 12f..32f, "%.0f") { s.translation = Math.round(it).toFloat() }
+        Measure("Spacing", s.spacing, 1.1f..2f, "%.2f") { s.spacing = Math.round(it * 20) / 20f }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        for ((role, name, id) in listOf(Triple(Role.Greek, "Greek", s.greekFace), Triple(Role.Latin, "Latin and translation", s.latinFace), Triple(Role.Title, "Titles", s.titleFace))) {
+            val face = desk.faces.of(id, role)
+            Row(
+                Modifier.fillMaxWidth().clickable { desk.choosing = role; desk.screens.add(Screen.Face); onClose() }.padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(name, Modifier.weight(1f))
+                Text(face.name, fontFamily = face.family.takeIf { face.latin || face.capitals }, fontSize = 17.sp, maxLines = 1)
+                Icon(Icons.right, null, Modifier.padding(start = 8.dp).size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Measure(name: String, value: Float, range: ClosedFloatingPointRange<Float>, format: String, set: (Float) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(name, Modifier.width(96.dp))
+    Slider(value, set, Modifier.weight(1f), valueRange = range)
+    Text(format.format(java.util.Locale.ROOT, value), Modifier.padding(start = 12.dp).width(36.dp))
+}
+
+/** The passages of the work, and a field for a reference. */
+@Composable
+private fun PassageSheet(desk: Desk, reading: Reading, onClose: () -> Unit) = ModalBottomSheet(onClose) {
+    val scope = rememberCoroutineScope()
+    var wanted by remember { mutableStateOf("") }
+    var missing by remember { mutableStateOf(false) }
+    fun go() { if (wanted.isNotBlank()) scope.launch { if (desk.goTo(wanted)) onClose() else missing = true } }
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        Text(reading.title, style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(
+            wanted, { wanted = it; missing = false }, Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            label = { Text("Go to a line or section, such as ${reading.lines.firstNotNullOfOrNull { l -> l.number.takeIf { it.any(Char::isDigit) } } ?: "1.1"}") },
+            isError = missing, supportingText = if (missing) ({ Text("There is no such place in this work.") }) else null,
+            singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { go() }),
+            trailingIcon = { IconButton({ go() }) { Icon(Icons.right, "Go") } },
+        )
+        LazyVerticalGrid(GridCells.Adaptive(150.dp), state = rememberLazyGridState((reading.at - 4).coerceAtLeast(0)), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(reading.names) { name ->
+                val here = name == reading.name
+                TextButton({ desk.openFrom(reading.work, name); onClose() }, colors = if (here) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.textButtonColors()) {
+                    Text(shownName(name), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** The reader's notes, those that came with the text, and where it is from. */
+@Composable
+private fun NotesSheet(desk: Desk, reading: Reading, look: Look, onClose: () -> Unit) = ModalBottomSheet(onClose) {
+    var tab by remember { mutableIntStateOf(0) }
+    var writing by remember { mutableStateOf<Entry?>(null) }
+    var fresh by remember { mutableStateOf(false) }
+    val remarks = remember(reading) { reading.passage.remarks() }
+    PrimaryTabRow(tab, containerColor = Color.Transparent) {
+        Tab(tab == 0, { tab = 0 }, text = { Text("Notes") })
+        Tab(tab == 1, { tab = 1 }, text = { Text("Source") })
+    }
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    if (tab == 0) LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { FilledTonalButton({ fresh = true }) { Text("Write about the passage") } }
+        if (reading.entries.isNotEmpty()) item { Text("Yours", color = quiet) }
+        items(reading.entries, { it.id }) { e ->
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (e.place.isEmpty()) "The passage" else e.place, Modifier.weight(1f), MaterialTheme.colorScheme.secondary)
+                    IconButton({ writing = e }) { Icon(Icons.note, "Edit", Modifier.size(20.dp)) }
+                    IconButton({ desk.deleteNote(e.id) }) { Icon(Icons.bin, "Delete", Modifier.size(20.dp)) }
+                }
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                    if (e.quote.isNotEmpty()) Text(e.quote, fontFamily = look.original, fontSize = 18.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    if (e.lost) Text("These words are not in the text any more.", color = quiet, style = MaterialTheme.typography.bodySmall)
+                    if (e.body.isNotEmpty()) Text(e.body, fontFamily = look.latin, fontSize = 17.sp)
+                    if (e.model.isNotEmpty()) Text("By ${e.model}", color = quiet, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (remarks.isNotEmpty()) item { Text("Humanitext", color = quiet) }
+        items(remarks) { r ->
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(), border = CardDefaults.outlinedCardBorder()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(r.place, color = MaterialTheme.colorScheme.secondary)
+                    if (r.lemma.isNotEmpty()) Text(r.lemma, fontFamily = look.original, fontSize = 18.sp)
+                    Text(r.body, fontFamily = look.latin, fontSize = 17.sp)
+                }
+            }
+        }
+    } else {
+        val source by produceState<Source?>(null, reading) {
+            value = withContext(Dispatchers.IO) { desk.shelves?.library?.source(reading.work, reading.name) }
+        }
+        val uris = androidx.compose.ui.platform.LocalUriHandler.current
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val summary = reading.passage.summary()
+            if (summary.isNotEmpty()) Text(summary, fontFamily = look.latin, fontSize = 17.sp, lineHeight = 23.sp)
+            source?.let { s ->
+                Text(s.edition)
+                if (s.translator.isNotEmpty()) Text("Translation: ${s.translator}")
+                Text("${s.licence}. From the Humanitext Reader, ${s.accessed}.", color = quiet, style = MaterialTheme.typography.bodyMedium)
+                TextButton({ runCatching { uris.openUri(s.url) } }) { Text("Open in the browser") }
+            }
+        }
+    }
+    writing?.let { e -> WriteSheet(null, look, e.body, { writing = null }) { desk.rewriteNote(e.id, it); writing = null } }
+    if (fresh) WriteSheet(null, look, "", { fresh = false }) { desk.addNote(null, it); fresh = false }
+}
+
+@Composable
+private fun WriteSheet(on: Choice?, look: Look, first: String, onClose: () -> Unit, onKeep: (String) -> Unit) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true)) {
+    var body by remember { mutableStateOf(first) }
+    Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp).imePadding()) {
+        if (on != null) Text(on.text, fontFamily = if (on.side == Side.SOURCE) look.original else look.latin, fontSize = 20.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        OutlinedTextField(body, { body = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), label = { Text("Note") }, minLines = 3, maxLines = 10)
+        Button({ onKeep(body.trim()) }, Modifier.align(Alignment.End), enabled = body.isNotBlank()) { Text("Keep") }
+    }
+}

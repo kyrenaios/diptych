@@ -28,6 +28,7 @@ android {
         isIncludeAndroidResources = true
         all {
             it.maxHeapSize = "1200m"
+            it.maxParallelForks = 2
             // The bridge as built for this computer, by native.sh
             it.systemProperty("jna.library.path", rootDir.resolve("../target/debug").path)
             it.systemProperty("shots", rootDir.resolve("shots").path)
@@ -37,7 +38,10 @@ android {
     lint { checkReleaseBuilds = false }
 }
 
-kotlin { jvmToolchain(17) }
+kotlin {
+    jvmToolchain(17)
+    compilerOptions { optIn.add("androidx.compose.material3.ExperimentalMaterial3Api") }
+}
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.09.00"))
@@ -50,4 +54,5 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.16")
     testImplementation(platform("androidx.compose:compose-bom:2025.09.00"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }

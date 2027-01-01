@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 const HOMER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../app/src/main/assets/homer.sqlite");
 
-fn iliad() -> (Arc<Library>, Arc<Passage>) {
-    let library = Library::open(HOMER).unwrap();
+fn iliad() -> (Arc<Texts>, Arc<Passage>) {
+    let library = Texts::open(HOMER).unwrap();
     let work = library.authors().unwrap()[0].works.iter().find(|w| w.title == "Iliad").unwrap().id.clone();
     let first = library.passages(&work).unwrap()[0].clone();
     let passage = library.passage(&work, &first).unwrap().unwrap();
@@ -33,7 +33,7 @@ fn homer_comes_with_the_app() {
 
 #[test]
 fn every_word_of_homer_is_chosen_where_it_is_shown() {
-    let library = Library::open(HOMER).unwrap();
+    let library = Texts::open(HOMER).unwrap();
     let mut words = 0;
     for work in &library.authors().unwrap()[0].works {
         for name in library.passages(&work.id).unwrap().iter().step_by(40) {
@@ -92,7 +92,7 @@ fn an_answer_cites_and_proposes() {
 
 #[test]
 fn a_file_of_something_else_is_refused() {
-    assert!(Library::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).is_err());
+    assert!(Texts::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).is_err());
     assert!(Lexicon::open(HOMER).is_err());
     let loader = Loader::new(Goods::Dictionaries, "/nonexistent/dictionaries.sqlite");
     assert!(matches!(loader.settle(HOMER), Err(Hitch::Failed(_))));
@@ -103,7 +103,7 @@ fn a_file_of_something_else_is_refused() {
 #[test]
 #[ignore]
 fn every_work_on_the_shelves_opens() {
-    let library = Library::open(&std::env::var("DIPTYCH_TEXTS_FILE").unwrap()).unwrap();
+    let library = Texts::open(&std::env::var("DIPTYCH_TEXTS_FILE").unwrap()).unwrap();
     let start = std::time::Instant::now();
     let authors = library.authors().unwrap();
     println!("{} authors in {:?}", authors.len(), start.elapsed());

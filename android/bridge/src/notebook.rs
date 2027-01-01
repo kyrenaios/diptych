@@ -1,6 +1,6 @@
 //! The reader's notes, and questions to an AI.
 
-use crate::{Choice, Library, Passage, Problem, Span, Stretch, lock, said, spans};
+use crate::{Choice, Texts, Passage, Problem, Span, Stretch, lock, said, spans};
 use diptych_core::notes::{self, Note, Notes, Place, Saved};
 use diptych_core::{ask, spans as core};
 use std::path::Path;
@@ -42,9 +42,9 @@ pub struct Notebook {
 }
 
 impl Notebook {
-    fn all(&self, passage: &Passage, library: &Library) -> Result<Vec<(Note, Place)>, Problem> {
+    fn all(&self, passage: &Passage, texts: &Texts) -> Result<Vec<(Note, Place)>, Problem> {
         let work = passage.work();
-        lock(&self.notes).on(&passage.page, |name| lock(&library.texts).has(&work, name)).map_err(said)
+        lock(&self.notes).on(&passage.page, |name| lock(&texts.texts).has(&work, name)).map_err(said)
     }
 }
 
@@ -55,7 +55,7 @@ impl Notebook {
         Ok(Arc::new(Notebook { notes: Mutex::new(Notes::open(Path::new(path)).map_err(said)?) }))
     }
 
-    pub fn on(&self, passage: &Passage, library: &Library) -> Result<Vec<Entry>, Problem> {
+    pub fn on(&self, passage: &Passage, texts: &Texts) -> Result<Vec<Entry>, Problem> {
         let entry = |(note, place): (Note, Place)| {
             let (number, marks) = match &place {
                 Place::At(spot) => (notes::number(&passage.page, spot), passage.stretches(spot)),
@@ -64,7 +64,7 @@ impl Notebook {
             };
             Entry { id: note.id, place: number, quote: note.quote, body: note.body, model: note.model, marks, lost: place == Place::Lost }
         };
-        Ok(self.all(passage, library)?.into_iter().map(entry).collect())
+        Ok(self.all(passage, texts)?.into_iter().map(entry).collect())
     }
 
     /// Keep a new note on these words, or on all of the passage. Without a body
@@ -78,8 +78,8 @@ impl Notebook {
     }
 
     /// Write another body for a note of this passage.
-    pub fn rewrite(&self, passage: &Passage, library: &Library, id: i64, body: &str) -> Result<(), Problem> {
-        let (mut note, _) = self.all(passage, library)?.into_iter().find(|(n, _)| n.id == id).ok_or_else(|| said("The note is gone."))?;
+    pub fn rewrite(&self, passage: &Passage, texts: &Texts, id: i64, body: &str) -> Result<(), Problem> {
+        let (mut note, _) = self.all(passage, texts)?.into_iter().find(|(n, _)| n.id == id).ok_or_else(|| said("The note is gone."))?;
         note.body = body.into();
         lock(&self.notes).keep(&note).map_err(said)?;
         Ok(())

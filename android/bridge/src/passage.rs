@@ -3,7 +3,7 @@
 use crate::{Problem, lock, said, to_chars, to_utf16};
 use diptych_core::notes::{self, Piece, Spot};
 use diptych_core::page::{Bit, Page};
-use diptych_core::texts::Texts;
+use diptych_core::texts;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -61,15 +61,15 @@ pub struct Source {
 
 /// The file of the texts.
 #[derive(uniffi::Object)]
-pub struct Library {
-    pub(crate) texts: Mutex<Texts>,
+pub struct Texts {
+    pub(crate) texts: Mutex<texts::Texts>,
 }
 
 #[uniffi::export]
-impl Library {
+impl Texts {
     #[uniffi::constructor]
     pub fn open(path: &str) -> Result<Arc<Self>, Problem> {
-        Ok(Arc::new(Library { texts: Mutex::new(Texts::open(Path::new(path)).map_err(said)?) }))
+        Ok(Arc::new(Texts { texts: Mutex::new(texts::Texts::open(Path::new(path)).map_err(said)?) }))
     }
 
     /// The day the file was made, its licence, and so on.
@@ -84,13 +84,13 @@ impl Library {
 
     /// The authors with the works that there is something of to read.
     pub fn authors(&self) -> Result<Vec<Author>, Problem> {
-        let texts = lock(&self.texts);
+        let all = lock(&self.texts);
         // The shelves have short names, and some works with no translation
         let work = |w: diptych_core::page::Work| {
-            let id = texts.first(&w.id)?.rsplit_once(':')?.0.to_string();
+            let id = all.first(&w.id)?.rsplit_once(':')?.0.to_string();
             Some(Work { id, title: w.title, summary: w.summary })
         };
-        let authors = texts.authors().map_err(said)?.into_iter().map(|a| Author {
+        let authors = all.authors().map_err(said)?.into_iter().map(|a| Author {
             key: a.key(),
             greek: a.works.iter().any(|w| w.id.starts_with("tlg")),
             name: a.name,

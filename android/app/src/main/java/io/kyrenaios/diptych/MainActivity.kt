@@ -1,0 +1,80 @@
+package io.kyrenaios.diptych
+
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val desk = (application as App).desk
+        setContent { Theme { Whole(desk) } }
+    }
+}
+
+/** The phone's own colours, or before Android 12 a green of ours. */
+@Composable
+fun Theme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val colours = when {
+        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
+        Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
+        dark -> darkColorScheme(
+            primary = Color(0xff82d5c8), onPrimary = Color(0xff003731), primaryContainer = Color(0xff005048),
+            onPrimaryContainer = Color(0xff9ef2e4), secondary = Color(0xffb1ccc6), secondaryContainer = Color(0xff334b47),
+            onSecondaryContainer = Color(0xffcce8e2), background = Color(0xff0e1513), surface = Color(0xff0e1513),
+        )
+        else -> lightColorScheme(
+            primary = Color(0xff006a60), onPrimary = Color.White, primaryContainer = Color(0xff9ef2e4),
+            onPrimaryContainer = Color(0xff00201c), secondary = Color(0xff4a635f), secondaryContainer = Color(0xffcce8e2),
+            onSecondaryContainer = Color(0xff05201c), background = Color(0xfff4fbf8), surface = Color(0xfff4fbf8),
+        )
+    }
+    MaterialTheme(colours, content = content)
+}
+
+@Composable
+fun Whole(desk: Desk) {
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(desk.trouble) {
+        desk.trouble?.let { snack.showSnackbar(it); desk.trouble = null }
+    }
+    BackHandler(desk.screens.isNotEmpty()) { desk.screens.removeAt(desk.screens.lastIndex) }
+    Surface(Modifier.fillMaxSize()) {
+        Box {
+            when (desk.screens.lastOrNull()) {
+                null -> ReaderScreen(desk)
+                Screen.Shelves -> ShelvesScreen(desk)
+                Screen.Work -> WorkScreen(desk)
+                Screen.Face -> FaceScreen(desk)
+                Screen.AddFace -> AddFaceScreen(desk)
+            }
+            SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
+        }
+    }
+}
+
+/** The bar of a screen over the reader. */
+@Composable
+fun Bar(title: String, desk: Desk, actions: @Composable () -> Unit = {}) = TopAppBar(
+    title = { Text(title) },
+    navigationIcon = { IconButton({ desk.screens.removeLastOrNull() }) { Icon(Icons.back, "Back") } },
+    actions = { actions() },
+)

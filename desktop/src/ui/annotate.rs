@@ -3,9 +3,9 @@
 
 use super::{Ui, reader};
 use adw::prelude::*;
-use diptych::markup::escape;
-use diptych::notes::{self, Note, Place, Side, Spot};
-use diptych::parse::Page;
+use diptych::pango::escape;
+use diptych_core::notes::{self, Note, Place, Side, Spot};
+use diptych_core::page::Page;
 use gtk::{gdk, glib};
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -4,10 +4,12 @@
 use super::Ui;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use diptych::ai::{self, MODES, Model};
-use diptych::markup::{self, Block, escape, greek};
-use diptych::notes::{self, Note, Proposal, Saved, Spot};
-use diptych::parse;
+use diptych::ai::{self, Model};
+use diptych::pango::{self, escape, greek};
+use diptych_core::ask::{MODES, prompt};
+use diptych_core::notes::{self, Note, Proposal, Saved, Spot};
+use diptych_core::spans::{self, Answer, Kind};
+use diptych_core::{html, page};
 use diptych::theme;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -44,7 +46,7 @@ pub struct Ask {
 
 struct Shown {
     column: gtk::Box,
-    page: Rc<parse::Page>,
+    page: Rc<page::Page>,
     question: String,
     text: String,
     model: String,
@@ -333,7 +335,7 @@ pub fn clear(ui: &Rc<Ui>) {
 }
 
 /// A saved question, that opens with its answer.
-fn suggestion(ui: &Rc<Ui>, page: &Rc<parse::Page>, s: &Saved) -> gtk::Box {
+fn suggestion(ui: &Rc<Ui>, page: &Rc<page::Page>, s: &Saved) -> gtk::Box {
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let inside = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     inside.append(&gtk::Image::builder().icon_name("user-bookmarks-symbolic").css_classes(["saved"]).build());
@@ -418,7 +420,7 @@ fn ask(ui: &Rc<Ui>, question: String, spot: Option<Spot>) {
     let mode = a.mode.selected() as usize;
     // Asked again, it is not to say the same as before
     let earlier: Vec<_> = a.earlier.borrow().iter().filter(|(q, _)| *q != question).cloned().collect();
-    let (system, input) = ai::prompt(&page, mode, &earlier, &question);
+    let (system, input) = prompt(&page, mode, &earlier, &question);
     let (ticking, name) = (clock.downgrade(), model.name.clone());
     glib::timeout_add_local(Duration::from_secs(1), move || match ticking.upgrade() {
         Some(clock) => {
@@ -479,19 +481,20 @@ pub fn repaint(ui: &Rc<Ui>) {
 }
 
 /// Put text in light Markdown in a box, with its citations as links.
-pub fn fill_text(ui: &Rc<Ui>, column: &gtk::Box, page: &Rc<parse::Page>, text: &str) -> markup::Answer {
+pub fn fill_text(ui: &Rc<Ui>, column: &gtk::Box, page: &Rc<page::Page>, text: &str) -> Answer {
     let look = ui.settings.borrow().clone();
-    let look = markup::Look { face: &look.greek, colour: theme::mark(&look.palette, adw::StyleManager::default().is_dark()) };
-    let answer = markup::answer(text, &look, |r| page.find(r).is_some());
+    let look = pango::Look { face: &look.greek, colour: theme::mark(&look.palette, adw::StyleManager::default().is_dark()) };
+    let answer = spans::answer(text, |r| page.find(r).is_some());
     for block in &answer.blocks {
-        let (text, classes): (String, &[&str]) = match block {
-            Block::Heading(t) => (t.clone(), &["latin", "heading-block"]),
-            Block::Item(t) => (format!("•  {t}"), &["latin"]),
-            Block::Quote(t) => (t.clone(), &["latin", "quote"]),
-            Block::Text(t) => (t.clone(), &["latin"]),
+        let text = pango::spans(&block.spans, &look);
+        let (text, classes): (String, &[&str]) = match block.kind {
+            Kind::Heading => (text, &["latin", "heading-block"]),
+            Kind::Item => (format!("•  {text}"), &["latin"]),
+            Kind::Quote => (text, &["latin", "quote"]),
+            Kind::Text => (text, &["latin"]),
         };
         let l = label(&text, classes);
-        if matches!(block, Block::Item(_)) {
+        if block.kind == Kind::Item {
             l.set_margin_start(8);
         }
         let (weak, page) = (Rc::downgrade(ui), page.clone());
@@ -614,7 +617,7 @@ fn propose(ui: &Rc<Ui>, shown: &Shown, list: &[Proposal]) {
             number.set_sensitive(false);
         }
         if !quote.is_empty() {
-            let greek = quote.chars().any(markup::is_greek);
+            let greek = quote.chars().any(spans::is_greek);
             card.append(&label(&escape(&quote), &[if greek { "greek" } else { "latin" }, "strong"]));
         }
         let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
@@ -664,7 +667,7 @@ pub fn show_notes(ui: &Rc<Ui>) {
         .db
         .query_row("SELECT id FROM pages WHERE kind = 'work' AND work = ?1", [work], |r| r.get::<_, i64>(0))
         .ok()
-        .and_then(|id| parse::licence(&ui.store.html(id).ok()??))
+        .and_then(|id| html::licence(&ui.store.html(id).ok()??))
         .unwrap_or_else(|| "See the page of the work.".into());
     let accessed = ui
         .store

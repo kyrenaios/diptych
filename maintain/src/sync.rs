@@ -4,7 +4,7 @@
 //!
 //! Never `/api/`, which the site's robots.txt excludes.
 
-use diptych::store::{self, Store};
+use diptych_core::store::{self, Store};
 use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};

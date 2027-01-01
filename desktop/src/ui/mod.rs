@@ -13,10 +13,10 @@ mod sides;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use diptych::notes::Notes;
-use diptych::parse::{Author, Page};
+use diptych_core::notes::Notes;
+use diptych_core::page::{Author, Page};
 use diptych::settings::{COMPANION, LIBRARY, Settings};
-use diptych::store::{self, Store};
+use diptych_core::store::{self, Store};
 use diptych::theme;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

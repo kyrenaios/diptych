@@ -4,7 +4,7 @@ use super::Ui;
 use adw::prelude::*;
 use std::rc::Rc;
 
-const LIBRARIES: &str = include_str!("../../licenses/third-party.txt");
+const LIBRARIES: &str = include_str!("../../../licenses/third-party.txt");
 
 const BY: &str = "<a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>";
 const BY_SA: &str = "<a href=\"https://creativecommons.org/licenses/by-sa/4.0/\">CC BY-SA 4.0</a>";

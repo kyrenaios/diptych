@@ -1,7 +1,7 @@
 //! The reader's own: notes on the text, and questions kept with their
 //! answers. In a file apart from the pages, which can be fetched again.
 
-use crate::parse::{Bit, Page};
+use crate::page::{Bit, Page};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::ops::Range;
 use std::path::Path;
@@ -480,7 +480,7 @@ impl Notes {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "html"))]
 mod tests {
     use super::*;
 

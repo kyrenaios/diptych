@@ -1,0 +1,22 @@
+[package]
+name = "diptych-maintain"
+description = "The maintainer's tools: fetch the texts, and make the file that readers download"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "diptych-sync"
+path = "src/sync.rs"
+
+[[bin]]
+name = "diptych-release"
+path = "src/release.rs"
+
+[dependencies]
+diptych-core = { workspace = true, features = ["html", "make"] }
+rusqlite.workspace = true
+ureq.workspace = true
+zstd = { version = "0.13", default-features = false, features = ["zdict_builder"] }

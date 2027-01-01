@@ -2,16 +2,15 @@
 //! what every inflected form is a form of. The data are Perseus's, as P. J.
 //! Heslin prepared them for Diogenes.
 
-use crate::markup::{escape, greek};
+use crate::spans::{Span, Style, push};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::io::{BufRead, BufReader};
+use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
-const DATA: &str = "https://raw.githubusercontent.com/pjheslin/diogenes-prebuilt-data/master/prebuilt-data.tar.xz";
-const FILES: [(&str, &str, &str); 2] = [
+/// For each language, its file of forms and its lexicon.
+pub const FILES: [(&str, &str, &str); 2] = [
     ("grc", "greek-analyses.txt", "grc.lsj.xml"),
     ("la", "latin-analyses.txt", "lat.ls.perseus-eng1.xml"),
 ];
@@ -33,20 +32,16 @@ pub struct Found {
     pub loosely: bool,
 }
 
-/// A paragraph of an entry, in Pango markup.
+/// A paragraph of an entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sense {
     pub level: usize,
     pub label: String,
-    pub markup: String,
+    pub spans: Vec<Span>,
 }
 
 pub struct Dictionary {
     db: Connection,
-}
-
-pub fn path() -> PathBuf {
-    crate::store::default_path().with_file_name("dictionary.sqlite")
 }
 
 /// The Beta Code of a word: small letters, each followed by its breathing,
@@ -231,12 +226,12 @@ impl Dictionary {
             .collect()
     }
 
-    /// The text of an entry, its Greek in the typeface `face`.
-    pub fn entry(&self, is_greek: bool, entry: i64, face: &str) -> Vec<Sense> {
+    /// The text of an entry.
+    pub fn entry(&self, is_greek: bool, entry: i64) -> Vec<Sense> {
         let lang = if is_greek { "grc" } else { "la" };
         let xml: Result<String, _> =
             self.db.query_row("SELECT xml FROM entries WHERE lang = ?1 AND id = ?2", params![lang, entry], |r| r.get(0));
-        xml.map(|xml| senses(&xml, face)).unwrap_or_default()
+        xml.map(|xml| senses(&xml)).unwrap_or_default()
     }
 }
 
@@ -249,104 +244,65 @@ fn analyses(line: &str) -> impl Iterator<Item = (i64, &str, &str)> {
     })
 }
 
-pub fn senses(xml: &str, face: &str) -> Vec<Sense> {
+pub fn senses(xml: &str) -> Vec<Sense> {
     let Ok(doc) = roxmltree::Document::parse(xml) else { return Vec::new() };
-    let mut out = vec![Sense { level: 0, label: String::new(), markup: String::new() }];
+    let mut out = vec![Sense { level: 0, label: String::new(), spans: Vec::new() }];
     for node in doc.root_element().children() {
-        walk(node, face, &mut out);
+        walk(node, &Style::default(), &mut out);
     }
     for sense in &mut out {
-        // What follows the headword starts with a comma
-        sense.markup = sense.markup.trim().trim_start_matches([',', ' ']).to_string();
+        tidy(&mut sense.spans);
     }
-    out.retain(|s| !s.markup.is_empty() || !s.label.is_empty());
+    out.retain(|s| !s.spans.is_empty() || !s.label.is_empty());
     out
 }
 
-fn walk(node: roxmltree::Node, face: &str, out: &mut Vec<Sense>) {
+/// No space at either end, and no comma at the start: what follows the
+/// headword has one.
+fn tidy(spans: &mut Vec<Span>) {
+    while let Some(first) = spans.first_mut().filter(|s| s.style == Style::default()) {
+        first.text = first.text.trim_start_matches(|c: char| c == ',' || c.is_whitespace()).into();
+        if !first.text.is_empty() {
+            break;
+        }
+        spans.remove(0);
+    }
+    while let Some(last) = spans.last_mut().filter(|s| s.style == Style::default()) {
+        last.text.truncate(last.text.trim_end().len());
+        if !last.text.is_empty() {
+            break;
+        }
+        spans.pop();
+    }
+}
+
+fn walk(node: roxmltree::Node, style: &Style, out: &mut Vec<Sense>) {
     if let Some(text) = node.text().filter(|_| node.is_text()) {
         if let Some(sense) = out.last_mut() {
-            sense.markup.push_str(&greek(text, face));
+            push(&mut sense.spans, text, style);
         }
         return;
     }
-    let (open, close) = match node.tag_name().name() {
+    let mut style = style.clone();
+    match node.tag_name().name() {
         "" | "head" | "figure" => return,
-        "sense" => {
-            out.push(Sense {
-                level: node.attribute("level").and_then(|l| l.parse().ok()).unwrap_or(1),
-                label: node.attribute("n").unwrap_or_default().into(),
-                markup: String::new(),
-            });
-            ("", "")
-        }
-        "i" | "title" => ("<i>", "</i>"),
-        "bibl" => ("<span size=\"90%\" alpha=\"62%\">", "</span>"),
-        _ => ("", ""),
-    };
-    // A sense within others' markup would leave it unclosed: none is
-    let at = out.len();
-    if let Some(sense) = out.last_mut() {
-        sense.markup.push_str(open);
+        "sense" => out.push(Sense {
+            level: node.attribute("level").and_then(|l| l.parse().ok()).unwrap_or(1),
+            label: node.attribute("n").unwrap_or_default().into(),
+            spans: Vec::new(),
+        }),
+        "i" | "title" => style.italic = true,
+        "bibl" => style.aside = true,
+        _ => {}
     }
     for child in node.children() {
-        walk(child, face, out);
-    }
-    if out.len() == at
-        && let Some(sense) = out.last_mut()
-    {
-        sense.markup.push_str(close);
+        walk(child, &style, out);
     }
 }
 
-/// Download the dictionaries and build the database at `to`. `say` is told
-/// how it goes.
-pub fn install(to: &Path, say: impl Fn(&str)) -> Result<(), String> {
-    let work = to.with_extension("work");
-    std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-    let result = download(&work, &say).and_then(|()| build(&work, to, &say));
-    // Only what was unpacked here
-    for (_, forms, lexicon) in FILES {
-        let _ = std::fs::remove_file(work.join(forms));
-        let _ = std::fs::remove_file(work.join(lexicon));
-    }
-    let _ = std::fs::remove_dir(&work);
-    result
-}
-
-fn download(work: &Path, say: &impl Fn(&str)) -> Result<(), String> {
-    say("Downloading…");
-    let mut response = ureq::get(DATA).header("User-Agent", "offline-text-reader/0.1").call().map_err(|e| e.to_string())?;
-    let mut tar = Command::new("tar")
-        .args(["-xJ", "--strip-components=2", "--no-same-owner", "--no-same-permissions", "-C"])
-        .arg(work)
-        .args(FILES.iter().flat_map(|f| [f.1, f.2]).map(|f| format!("dependencies/data/{f}")))
-        .stdin(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("cannot run tar: {e}"))?;
-    let mut pipe = tar.stdin.take().ok_or("tar has no input")?;
-    let mut body = response.body_mut().with_config().limit(300 << 20).reader();
-    let mut chunk = vec![0; 1 << 16];
-    let (mut sum, mut told) = (0, 0);
-    loop {
-        let n = body.read(&mut chunk).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        pipe.write_all(&chunk[..n]).map_err(|e| format!("tar: {e}"))?;
-        sum += n;
-        if sum >> 20 != told {
-            told = sum >> 20;
-            say(&format!("Downloading… {told} of 55 MB"));
-        }
-    }
-    drop(pipe);
-    let status = tar.wait().map_err(|e| e.to_string())?;
-    status.success().then_some(()).ok_or_else(|| "the archive could not be unpacked".into())
-}
-
-fn build(work: &Path, to: &Path, say: &impl Fn(&str)) -> Result<(), String> {
+/// Make the database at `to` from the files in `work`. `say` is told how it
+/// goes.
+pub fn build(work: &Path, to: &Path, say: impl Fn(&str)) -> Result<(), String> {
     say("Preparing the dictionaries…");
     let part = to.with_extension("part");
     let _ = std::fs::remove_file(&part);
@@ -422,12 +378,6 @@ fn head(line: &str) -> String {
     out.trim().into()
 }
 
-/// The markup of a headword and its gloss.
-pub fn title(lemma: &Lemma, face: &str) -> String {
-    let head = greek(&lemma.head, face);
-    if lemma.gloss.is_empty() { head } else { format!("{head}  <i>{}</i>", escape(&lemma.gloss)) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,11 +414,12 @@ mod tests {
 
     #[test]
     fn an_entry_becomes_paragraphs() {
-        let s = senses(MENIS, "X");
+        let s = senses(MENIS);
+        let text = |i: usize| crate::spans::plain(&s[i].spans);
         assert_eq!(s.len(), 3);
-        assert!(s[0].markup.starts_with("<span face=\"X\">ἡ</span>, gen."));
-        assert_eq!((s[1].label.as_str(), s[1].markup.as_str()), ("A", "<i>wrath</i> &amp; more"));
-        assert_eq!((s[2].level, s[2].markup.as_str()), (3, "of <i>Achilles</i>"));
+        assert!(text(0).starts_with("ἡ, gen.") && s[0].spans[0].style.greek);
+        assert_eq!((s[1].label.as_str(), text(1).as_str(), s[1].spans[0].style.italic), ("A", "wrath & more", true));
+        assert_eq!((s[2].level, text(2).as_str()), (3, "of Achilles"));
         assert_eq!(head(MENIS), "μῆνις");
     }
 
@@ -483,7 +434,7 @@ mod tests {
         write("lat.ls.perseus-eng1.xml", "<div1><head>vir</head>, man</div1>\n");
         write("latin-analyses.txt", "virum\t{0 9 vir\t \tmasc acc sg}\n");
         let to = dir.join("d.sqlite");
-        build(&dir, &to, &|_| {}).unwrap();
+        build(&dir, &to, |_| {}).unwrap();
         let d = Dictionary::open(&to).unwrap();
         let found = d.find("μῆνιν", true).unwrap();
         assert!(!found.loosely);
@@ -493,7 +444,7 @@ mod tests {
         assert_eq!(d.find("uirumque", false).unwrap().lemmas[0].head, "vir");
         assert_eq!(d.find("vir", false).unwrap().lemmas[0].head, "vir");
         assert!(d.find("zzz", false).unwrap().lemmas.is_empty());
-        assert_eq!(d.entry(true, at as i64, "X").len(), 3);
+        assert_eq!(d.entry(true, at as i64).len(), 3);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

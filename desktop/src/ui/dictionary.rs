@@ -6,9 +6,11 @@
 use super::Ui;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use diptych::notes::{self, Side, Spot};
-use diptych::dictionary::{self, Dictionary, Found, Lemma};
-use diptych::markup::{escape, greek, is_greek as is_greek_letter};
+use diptych_core::notes::{self, Side, Spot};
+use diptych_core::dictionary::{self, Dictionary, Found, Lemma};
+use diptych::lexicon;
+use diptych::pango::{self, escape, greek};
+use diptych_core::spans::is_greek as is_greek_letter;
 use diptych::settings::{CARD_HEIGHT, CARD_WIDTH, Settings};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -413,7 +415,7 @@ fn fill(ui: &Rc<Ui>) {
     let popup = &ui.popup;
     let (word, is_greek) = popup.word.borrow().clone();
     if popup.db.borrow().is_none() {
-        popup.db.replace(Dictionary::open(&dictionary::path()));
+        popup.db.replace(Dictionary::open(&lexicon::path()));
     }
     while let Some(child) = popup.content.first_child() {
         popup.content.remove(&child);
@@ -455,7 +457,7 @@ fn offer(ui: &Rc<Ui>) {
         });
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
-                dictionary::install(&dictionary::path(), |s| *news.lock().unwrap() = s.into())
+                lexicon::install(&lexicon::path(), |s| *news.lock().unwrap() = s.into())
             })
             .await
             .unwrap_or_else(|_| Err("The dictionaries could not be prepared.".into()));
@@ -553,12 +555,12 @@ fn show_entry(ui: &Rc<Ui>, body: &gtk::Box, lemma: &Lemma, is_greek: bool) {
         body.remove(&child);
     }
     let face = ui.settings.borrow().greek.clone();
-    let title = label(&dictionary::title(lemma, &face), &["latin", "strong"]);
+    let title = label(&pango::title(lemma, &face), &["latin", "strong"]);
     body.append(&title);
     if !lemma.parses.is_empty() {
         body.append(&label(&escape(&lemma.parses.join("\n")), &["parse"]));
     }
-    let senses = ui.popup.db.borrow().as_ref().map(|d| d.entry(is_greek, lemma.entry, &face)).unwrap_or_default();
+    let senses = ui.popup.db.borrow().as_ref().map(|d| d.entry(is_greek, lemma.entry)).unwrap_or_default();
     for sense in senses {
         let line = gtk::Box::builder().spacing(7).margin_start(12 * (sense.level.clamp(1, 6) as i32 - 1)).build();
         if !sense.label.is_empty() {
@@ -566,7 +568,7 @@ fn show_entry(ui: &Rc<Ui>, body: &gtk::Box, lemma: &Lemma, is_greek: bool) {
             number.set_valign(gtk::Align::Start);
             line.append(&number);
         }
-        let text = label(&sense.markup, &["latin"]);
+        let text = label(&pango::spans(&sense.spans, &pango::Look { face: &face, colour: "" }), &["latin"]);
         text.set_selectable(true);
         text.set_hexpand(true);
         line.append(&text);

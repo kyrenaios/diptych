@@ -4,9 +4,9 @@
 use super::Ui;
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
-use diptych::parse::Author;
+use diptych_core::page::Author;
 use diptych::settings::Settings;
-use diptych::store::{self, Store};
+use diptych_core::store::{self, Store};
 use std::rc::Rc;
 use std::time::Duration;
 

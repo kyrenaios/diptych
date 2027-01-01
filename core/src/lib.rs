@@ -1,0 +1,12 @@
+//! What Diptych does without a screen. The desktop and the phone share it.
+
+pub mod ask;
+pub mod dictionary;
+#[cfg(feature = "html")]
+pub mod html;
+pub mod notes;
+pub mod page;
+pub mod spans;
+#[cfg(feature = "html")]
+pub mod store;
+pub mod texts;

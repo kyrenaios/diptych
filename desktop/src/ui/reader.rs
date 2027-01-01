@@ -353,8 +353,8 @@ pub fn mark(ui: &Rc<Ui>, page: &Page) {
             let Place::At(spot) = place else { continue };
             if spot.lines > 0 {
                 whole |= spot.has_row(i);
-            } else if spot.row == i {
-                let mark = Mark { words: spot.words.clone(), id: note.id, noted: !note.body.is_empty() };
+            } else if let Some(words) = spot.part(i) {
+                let mark = Mark { words, id: note.id, noted: !note.body.is_empty() };
                 marks[(spot.side == Side::Translation) as usize].push(mark);
             }
         }

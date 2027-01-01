@@ -217,7 +217,7 @@ fn card(ui: &Rc<Ui>, page: &Rc<Page>, note: &Note, place: &Place, draft: Option<
     if !note.quote.is_empty() {
         let face = if page.greek && note.side == Side::Source { "greek" } else { "latin" };
         // Lines are named by their first
-        let more = if note.lines > 1 { "\u{a0}…" } else { "" };
+        let more = if note.lines > 1 && !note.quote.contains('\n') { "\u{a0}…" } else { "" };
         card.append(&super::ask::label(&escape(&format!("{}{more}", note.quote)), &[face, "strong"]));
     }
     if let Some(buffer) = draft {

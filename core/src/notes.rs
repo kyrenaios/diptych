@@ -14,24 +14,53 @@ pub enum Side {
     Translation,
 }
 
-/// A part of the page on the screen: words in a side of a row, or whole rows.
+/// A part of the page on the screen: words in a side of a row, or from one row
+/// to another, or whole rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spot {
     pub row: usize,
     /// How many rows; none for words.
     pub lines: usize,
     pub side: Side,
-    /// The characters in the text of the side.
+    /// How many rows after the first the words go on for.
+    pub across: usize,
+    /// The characters in the text of the side: they start in the first row, and
+    /// end in the last.
     pub words: Range<usize>,
 }
 
 impl Spot {
     pub fn lines(from: usize, to: usize) -> Spot {
-        Spot { row: from.min(to), lines: from.abs_diff(to) + 1, side: Side::Source, words: 0..0 }
+        Spot { row: from.min(to), lines: from.abs_diff(to) + 1, side: Side::Source, across: 0, words: 0..0 }
     }
 
     pub fn has_row(&self, row: usize) -> bool {
-        (self.row..self.row + self.lines.max(1)).contains(&row)
+        (self.row..=self.last()).contains(&row)
+    }
+
+    /// Its last row.
+    pub fn last(&self) -> usize {
+        self.row + self.across.max(self.lines.saturating_sub(1))
+    }
+
+    /// Which characters of this row are of its words: to the end of the row
+    /// where they go on in the next.
+    pub fn part(&self, row: usize) -> Option<Range<usize>> {
+        if self.lines > 0 || !self.has_row(row) {
+            return None;
+        }
+        let from = if row == self.row { self.words.start } else { 0 };
+        let to = if row == self.last() { self.words.end } else { usize::MAX };
+        Some(from..to)
+    }
+
+    /// What its words are, a line for each row.
+    pub fn quote(&self, page: &Page) -> String {
+        let part = |row: usize| {
+            let Range { start, end } = self.part(row)?;
+            Some(side(page, row, self.side).chars().skip(start).take(end.saturating_sub(start)).collect::<String>().trim().to_string())
+        };
+        (self.row..=self.last()).filter_map(part).collect::<Vec<_>>().join("\n")
     }
 }
 
@@ -54,9 +83,11 @@ pub struct Note {
     /// The last number at or before its row, and how many rows after it.
     pub place: String,
     pub after: usize,
+    /// For words, none; or how many rows they are in, if in more than one.
     pub lines: usize,
     pub side: Side,
-    /// Where its words were in the row, and what they are.
+    /// Where its words were in the first row, and what they are: a line for each
+    /// row.
     pub at: usize,
     pub quote: String,
     /// Empty for a mere underline.
@@ -201,13 +232,32 @@ pub fn words(page: &Page, row: usize, of: Side, shown: Range<usize>) -> Option<S
         end += 1;
     }
     let any = chars.get(start..end)?.iter().any(|c| c.is_alphabetic());
-    any.then_some(Spot { row, lines: 0, side: of, words: start..end })
+    any.then_some(Spot { row, lines: 0, side: of, across: 0, words: start..end })
+}
+
+/// The same for words from one row to another, whichever comes first: each end
+/// is a row and a character shown there.
+pub fn words_over(page: &Page, of: Side, one: (usize, usize), other: (usize, usize)) -> Option<Spot> {
+    let (from, to) = (one.min(other), one.max(other));
+    if from.0 == to.0 {
+        return words(page, from.0, of, from.1..to.1);
+    }
+    let part = |row: usize| {
+        let start = if row == from.0 { from.1 } else { 0 };
+        let end = if row == to.0 { to.1 } else { usize::MAX };
+        words(page, row, of, start..end)
+    };
+    // A row may have no words on its part, or on this side
+    let first = (from.0..=to.0).find_map(part)?;
+    let last = (from.0..=to.0).rev().find_map(part)?;
+    let across = last.row - first.row;
+    Some(Spot { across, words: first.words.start..last.words.end, ..first })
 }
 
 /// The number shown for a spot: 1.1, or 1.1–1.5.
 pub fn number(page: &Page, spot: &Spot) -> String {
     let of = |row: usize| page.rows[..=row.min(page.rows.len() - 1)].iter().rev().find_map(|r| r.markers().next()).unwrap_or_default();
-    let (from, to) = (of(spot.row), of(spot.row + spot.lines.max(1) - 1));
+    let (from, to) = (of(spot.row), of(spot.last()));
     if from == to { from.into() } else { format!("{from}–{to}") }
 }
 
@@ -245,7 +295,8 @@ impl Note {
             note.quote = line.trim().into();
         } else {
             note.at = spot.words.start;
-            note.quote = line.chars().skip(spot.words.start).take(spot.words.len()).collect();
+            note.quote = spot.quote(page);
+            note.lines = if spot.across > 0 { spot.across + 1 } else { 0 };
         }
         note
     }
@@ -259,19 +310,43 @@ impl Note {
         let home = base.map(|b| b + self.after);
         let mut rows: Vec<usize> = (0..page.rows.len()).collect();
         rows.sort_by_key(|r| home.map_or(*r, |h| r.abs_diff(h)));
+        let over: Vec<&str> = self.quote.split('\n').collect();
         for row in rows {
             let line = side(page, row, self.side);
-            if self.lines > 0 {
+            if over.len() > 1 {
+                if let Some(words) = self.goes_on(page, row, &over) {
+                    return Place::At(Spot { row, lines: 0, side: self.side, across: over.len() - 1, words });
+                }
+            } else if self.lines > 0 {
                 // An untranslated or empty line has only its number
                 if fold(&line).iter().map(|f| f.0).eq(fold(&self.quote).iter().map(|f| f.0)) {
                     let lines = self.lines.min(page.rows.len() - row);
-                    return Place::At(Spot { row, lines, side: self.side, words: 0..0 });
+                    return Place::At(Spot { row, lines, side: self.side, across: 0, words: 0..0 });
                 }
             } else if let Some(words) = places(&line, &self.quote).into_iter().min_by_key(|w| w.start.abs_diff(self.at)) {
-                return Place::At(Spot { row, lines: 0, side: self.side, words });
+                return Place::At(Spot { row, lines: 0, side: self.side, across: 0, words });
             }
         }
         Place::Lost
+    }
+
+    /// Whether these are the words from the end of a row, over those between, to
+    /// the start of another. Where they start and end.
+    fn goes_on(&self, page: &Page, row: usize, over: &[&str]) -> Option<Range<usize>> {
+        let last = row + over.len() - 1;
+        if last >= page.rows.len() {
+            return None;
+        }
+        let bare = |text: &str| fold(text).into_iter().map(|f| f.0).collect::<Vec<_>>();
+        if !(1..over.len() - 1).all(|i| bare(&side(page, row + i, self.side)) == bare(over[i])) {
+            return None;
+        }
+        let (first, end) = (side(page, row, self.side), side(page, last, self.side));
+        let whole = first.trim_end().chars().count();
+        let lead = end.chars().count() - end.trim_start().chars().count();
+        let from = places(&first, over[0]).into_iter().find(|w| w.end == whole)?.start;
+        let to = places(&end, over[over.len() - 1]).into_iter().find(|w| w.start == lead)?.end;
+        Some(from..to)
     }
 }
 
@@ -323,7 +398,7 @@ impl Proposal {
                 let letter = |i: Option<usize>| i.and_then(|i| chars.get(i)).is_some_and(|c| c.is_alphabetic());
                 let whole = |w: &Range<usize>| !letter(w.start.checked_sub(1)) && !letter(Some(w.end));
                 if let Some(words) = places(&line, &self.quote).into_iter().find(whole) {
-                    return Some(Spot { row, lines: 0, side: of, words });
+                    return Some(Spot { row, lines: 0, side: of, across: 0, words });
                 }
             }
         }
@@ -526,7 +601,7 @@ mod tests {
         assert_eq!(note.place(&page), Place::At(spot));
         // The page has lost its first line, and the number is gone
         let mut other = page.clone();
-        let second = Note::on(&page, Some(&Spot { row: 1, lines: 0, side: Side::Source, words: 0..4 }), "", "");
+        let second = Note::on(&page, Some(&Spot { row: 1, lines: 0, side: Side::Source, across: 0, words: 0..4 }), "", "");
         other.rows.remove(0);
         assert_eq!(note.place(&other), Place::Lost);
         assert!(matches!(second.place(&other), Place::At(s) if s.row == 0));
@@ -534,6 +609,35 @@ mod tests {
         // From the middle of a word to that of the next
         let spot = words(&page, 0, Side::Source, 2..12).unwrap();
         assert_eq!(quoted(&page, &spot), "οὕνεκʼ ἄρʼ οὐ");
+    }
+
+    #[test]
+    fn words_may_go_on_over_several_lines() {
+        let (db, page) = (db(), page());
+        // From the middle of a word, either way
+        let spot = words_over(&page, Side::Source, (2, 3), (0, 8)).unwrap();
+        assert_eq!(spot, words_over(&page, Side::Source, (0, 8), (2, 3)).unwrap());
+        assert_eq!((spot.row, spot.across, spot.last()), (0, 2, 2));
+        let quote = spot.quote(&page);
+        let lines: Vec<&str> = quote.lines().collect();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].starts_with("ἄρʼ οὐ τόξοισι") && lines[1] == side(&page, 1, Side::Source).trim());
+        assert_eq!(number(&page, &spot), "7.140–7.142");
+        assert_eq!(spot.part(0).unwrap().start, spot.words.start);
+        assert_eq!(spot.part(1), Some(0..usize::MAX));
+        assert_eq!(spot.part(2), Some(0..spot.words.end));
+        assert_eq!(spot.part(3), None);
+        db.keep(&Note::on(&page, Some(&spot), "x", "")).unwrap();
+        let there = db.on(&page, |_| true).unwrap();
+        assert_eq!((there[0].0.lines, &there[0].1), (3, &Place::At(spot)));
+        // Elsewhere on the page, they are found; changed, they are not
+        let mut other = page.clone();
+        other.rows.insert(0, other.rows[5].clone());
+        assert!(matches!(there[0].0.place(&other), Place::At(s) if s.row == 1 && s.across == 2));
+        other.rows[2].source = vec![Bit::Text("ἄλλα".into())];
+        assert_eq!(there[0].0.place(&other), Place::Lost);
+        // Within a row it is as before
+        assert_eq!(words_over(&page, Side::Source, (0, 2), (0, 12)), words(&page, 0, Side::Source, 2..12));
     }
 
     #[test]

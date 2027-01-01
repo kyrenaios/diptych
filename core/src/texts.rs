@@ -169,6 +169,29 @@ impl Texts {
         self.db.query_row("SELECT value FROM about WHERE key = ?1", [key], |r| r.get(0)).ok()
     }
 
+    /// Whether the file is whole, as far as can be told without its sum.
+    pub fn check(&self) -> Result<(), String> {
+        let found: String = self.db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if found == "ok" { Ok(()) } else { Err("The file is damaged. Please download it again.".into()) }
+    }
+
+    /// From the first to the last day a passage was fetched.
+    pub fn accessed(&self) -> Option<(String, String)> {
+        self.db.query_row("SELECT min(accessed), max(accessed) FROM passages", [], |r| Ok((r.get(0)?, r.get(1)?))).ok()
+    }
+
+    /// The URN of a work's first passage, from the short name on the shelf.
+    pub fn first(&self, work: &str) -> Option<String> {
+        self.db
+            .query_row(
+                "SELECT urn || ':' || passage FROM passages JOIN works ON works.id = passages.work
+                 WHERE urn IN ('urn:cts:greekLit:' || ?1, 'urn:cts:latinLit:' || ?1) ORDER BY passages.id LIMIT 1",
+                [work],
+                |r| r.get(0),
+            )
+            .ok()
+    }
+
     /// How many passages there are.
     pub fn count(&self) -> i64 {
         self.db.query_row("SELECT count(*) FROM passages", [], |r| r.get(0)).unwrap_or_default()

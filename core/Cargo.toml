@@ -10,7 +10,9 @@ repository.workspace = true
 default = ["html"]
 # Reading the pages of the Humanitext Reader as they were served
 html = ["dep:scraper", "dep:brotli"]
-# Making the file of the texts
+# Downloading the file of the texts
+net = ["dep:ureq", "dep:sha2"]
+# Making it
 make = ["zstd/zdict_builder"]
 
 [dependencies]
@@ -20,4 +22,6 @@ rusqlite.workspace = true
 scraper = { version = "0.29", optional = true }
 serde_json.workspace = true
 unicode-normalization = "0.1"
+ureq = { workspace = true, optional = true }
+sha2 = { version = "0.10", optional = true }
 zstd = { version = "0.13", default-features = false }

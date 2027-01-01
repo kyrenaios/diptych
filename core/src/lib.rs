@@ -2,6 +2,8 @@
 
 pub mod ask;
 pub mod dictionary;
+#[cfg(feature = "net")]
+pub mod fetch;
 #[cfg(feature = "html")]
 pub mod html;
 pub mod notes;

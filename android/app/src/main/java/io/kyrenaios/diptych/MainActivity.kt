@@ -1,5 +1,7 @@
 package io.kyrenaios.diptych
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -25,6 +27,29 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val desk = (application as App).desk
         setContent { Theme { Whole(desk) } }
+        // Not once more when the phone is only turned
+        if (savedInstanceState == null) receive(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    /** A file that another app sends. */
+    private fun receive(intent: Intent) {
+        @Suppress("DEPRECATION")
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            else -> null
+        } ?: return
+        // Another app could name a file of this one's own
+        if (uri.scheme != "content") return
+        val desk = (application as App).desk
+        desk.settings.welcomed = true
+        if (Screen.Files !in desk.screens) desk.screens.add(Screen.Files)
+        desk.import(uri)
     }
 }
 
@@ -60,11 +85,13 @@ fun Whole(desk: Desk) {
     Surface(Modifier.fillMaxSize()) {
         Box {
             when (desk.screens.lastOrNull()) {
-                null -> ReaderScreen(desk)
+                null -> if (!desk.settings.welcomed) WelcomeScreen(desk) else ReaderScreen(desk)
                 Screen.Shelves -> ShelvesScreen(desk)
                 Screen.Work -> WorkScreen(desk)
                 Screen.Face -> FaceScreen(desk)
                 Screen.AddFace -> AddFaceScreen(desk)
+                Screen.Files -> FilesScreen(desk)
+                Screen.Help -> HelpScreen(desk)
             }
             SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
         }

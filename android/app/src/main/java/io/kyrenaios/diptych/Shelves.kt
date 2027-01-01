@@ -37,7 +37,7 @@ fun ShelvesScreen(desk: Desk) {
     val found = remember(authors, wanted) { if (wanted.isBlank()) null else search(authors, wanted) }
     val favourites = desk.favourites()
 
-    Scaffold(topBar = { Bar("Library", desk) }) { inside ->
+    Scaffold(topBar = { Bar("Library", desk) { IconButton({ desk.screens.add(Screen.Files) }) { Icon(Icons.download, "Texts on this phone") } } }) { inside ->
         LazyColumn(Modifier.padding(inside).fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
@@ -82,6 +82,14 @@ fun ShelvesScreen(desk: Desk) {
                 }
             }
             group("Favourites", authors.filter { it.key in favourites })
+            if (shelves?.whole == false) item {
+                Card({ desk.screens.add(Screen.Files) }, Modifier.fillMaxWidth().padding(16.dp)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Get the library", style = MaterialTheme.typography.titleMedium)
+                        Text("Some 200 authors more, to read without a connection")
+                    }
+                }
+            }
             group(if (shelves?.whole == false) "Comes with the app" else "All authors", authors)
         }
     }

@@ -19,6 +19,11 @@ class Settings(private val kept: SharedPreferences) {
     var titleFace by text("title", "gfs_nicefore")
 
     var welcomed by bool("welcomed", false)
+    /** The files that are to be fetched, until they are here. */
+    var wanted: Set<String>
+        get() = files.split(' ').filter { it.isNotEmpty() }.toSet()
+        set(value) { files = value.joinToString(" ") }
+    private var files by text("wanted", "")
     var onlyWifi by bool("only-wifi", true)
 
     /** The passages read last, newest first: a work, a name and a title to a line. */

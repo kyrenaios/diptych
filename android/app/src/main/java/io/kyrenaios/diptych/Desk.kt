@@ -2,10 +2,13 @@ package io.kyrenaios.diptych
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.*
 import io.kyrenaios.diptych.core.*
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 
 class App : Application() {
     val desk by lazy { Desk(this) }
@@ -32,7 +35,7 @@ class Reading(
 
 data class Recent(val work: String, val name: String, val author: String, val title: String)
 
-enum class Screen { Shelves, Work, Face, AddFace }
+enum class Screen { Shelves, Work, Face, AddFace, Files, Help }
 
 /** All that the app holds, for as long as it runs: the screens only show it. */
 class Desk(val context: Context) {
@@ -60,6 +63,17 @@ class Desk(val context: Context) {
     /** Which typeface is being chosen. */
     var choosing by mutableStateOf(Role.Greek)
 
+    val net = watchNet(context)
+    val texts = Load(this, Goods.TEXTS, "All texts", "Some 200 authors", textsFile, 154_000_000)
+    val dictionaries = Load(this, Goods.DICTIONARIES, "Dictionaries", "Liddell–Scott–Jones, Lewis and Short", lexiconFile, 61_000_000)
+    val loads = listOf(texts, dictionaries)
+    /** How much of a file that is being taken is here, and its size if that is known. */
+    var taking by mutableStateOf<Pair<Long, Long>?>(null)
+        private set
+    /** What was found when looking for newer files. */
+    var news by mutableStateOf<String?>(null)
+        private set
+
     private val notebook by lazy { Notebook.open(File(context.filesDir, "notes.sqlite").path) }
     private val starting = scope.launch { open() }
 
@@ -71,6 +85,7 @@ class Desk(val context: Context) {
         openLexicon()
         val last = recent().firstOrNull()
         if (last == null || !read(last.work, last.name, settings.row, settings.offset)) begin()
+        loads.filter { it.goods.name in settings.wanted }.forEach { it.start() }
     }
 
     /** The beginning of the Iliad. */
@@ -79,6 +94,50 @@ class Desk(val context: Context) {
         val first = works.firstOrNull { it.title == "Iliad" } ?: works.firstOrNull() ?: return
         read(first.id, null)
     }
+
+    /** Wait until something may be fetched. */
+    suspend fun allowed() {
+        net.combine(snapshotFlow { settings.onlyWifi }) { net, only -> net.trouble(only) }.first { it == null }
+    }
+
+    /** A file has come, or gone. */
+    suspend fun arrived(goods: Goods) {
+        when (goods) {
+            Goods.TEXTS -> openTexts()
+            Goods.DICTIONARIES -> openLexicon()
+        }
+    }
+
+    /** Take a file that the reader has, and say how that went. */
+    fun import(uri: Uri) {
+        if (taking != null) return
+        taking = 0L to 0L
+        scope.launch {
+            try {
+                val title = take(this@Desk, uri) { there, size -> scope.launch { if (taking != null) taking = there to size } }
+                say("“$title” is on the phone now.")
+            } catch (e: Exception) {
+                say(e)
+            } finally {
+                taking = null
+            }
+        }
+    }
+
+    fun lookForNewer() {
+        news = "Looking…"
+        scope.launch {
+            val found = loads.filter { it.here }.map { load ->
+                val made = when (load.goods) { Goods.TEXTS -> shelves?.library?.about("made"); Goods.DICTIONARIES -> lexicon?.about("made") }
+                runCatching { load.newer(made.orEmpty()) }.getOrElse { news = it.message; return@launch }?.let { load to it }
+            }.filterNotNull()
+            newer = found.map { it.first }
+            news = if (found.isEmpty()) "These are the latest" else "There are newer ones, of ${found.maxOf { it.second }}"
+        }
+    }
+
+    /** Files of which there is a newer one. */
+    var newer by mutableStateOf(emptyList<Load>())
 
     suspend fun openTexts() {
         shelves = withContext(Dispatchers.IO) {

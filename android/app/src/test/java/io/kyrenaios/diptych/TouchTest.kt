@@ -30,7 +30,7 @@ class TouchTest {
     @Before
     fun begin() {
         rule.waitUntil(20_000) { desk.reading != null }
-        rule.runOnUiThread { desk.settings.flips = true }
+        rule.runOnUiThread { desk.settings.welcomed = true; desk.settings.flips = true }
         rule.waitForIdle()
     }
 

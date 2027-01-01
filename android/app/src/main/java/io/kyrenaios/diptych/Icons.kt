@@ -38,5 +38,6 @@ object Icons {
     val ask = icon("M4 5h16v11H10l-4 4v-4H4z")
     val notes = icon("M5 4h14v16H5zM8.500 9h7M8.500 13h7M8.500 17h4")
     val bin = icon("M4.500 7h15M9 7V4.500h6V7M6.500 7l1 13h9l1-13M10 11v5.500M14 11v5.500")
+    val pause = icon("M8.500 5.500v13M15.500 5.500v13")
     val download = icon("M12 4v11M7 10.500l5 5 5-5M4.500 20h15")
 }

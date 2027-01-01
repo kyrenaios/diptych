@@ -68,22 +68,26 @@ fun ReaderScreen(desk: Desk) {
         },
         bottomBar = {
             val c = chosen
+            Column {
+            Incoming(desk)
             if (c != null && word == null) ChoiceBar(
                 onUnderline = { desk.addNote(c, ""); chosen = null },
                 onNote = { sheet = Sheet.Write },
                 onClear = { chosen = null },
             ) else BottomAppBar {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ desk.turn(-1) }, enabled = reading.at > 0) { Icon(Icons.left, "Previous passage") }
                 TextButton({ sheet = Sheet.Passages }, Modifier.weight(1f, false)) {
                     Text(shownName(reading.name), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
                     Icon(Icons.down, "Choose a passage", Modifier.padding(start = 4.dp).size(18.dp), MaterialTheme.colorScheme.onSurface)
                 }
                 IconButton({ desk.turn(1) }, enabled = reading.at in 0 until reading.names.lastIndex) { Icon(Icons.right, "Next passage") }
-                Spacer(Modifier.weight(.01f))
+                }
                 if (settings.flips) FilledTonalIconButton({ chosen = null; turned = !turned }) {
                     Icon(Icons.flip, if (turned) "Show the original" else "Show the translation")
                 }
                 IconButton({ sheet = Sheet.Notes }, Modifier.padding(end = 8.dp)) { Icon(Icons.notes, "Notes") }
+            }
             }
         },
     ) { inside ->
@@ -153,7 +157,10 @@ private fun WordSheet(desk: Desk, reading: Reading, word: Choice, look: Look, on
             }
             val lemmas = found?.lemmas
             when {
-                lexicon == null -> Text("The dictionaries are not on this phone yet.", Modifier.padding(vertical = 16.dp))
+                lexicon == null -> Column(Modifier.padding(vertical = 16.dp)) {
+                    Text("The dictionaries are not on this phone yet.")
+                    Button({ onClose(); desk.screens.add(Screen.Files) }, Modifier.padding(top = 12.dp)) { Text("Get them") }
+                }
                 lemmas == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
                 lemmas.isEmpty() -> Text("Neither this form nor one like it is in the dictionary.", Modifier.padding(vertical = 16.dp))
                 else -> LazyColumn(Modifier.weight(1f, false), contentPadding = PaddingValues(bottom = 24.dp)) {

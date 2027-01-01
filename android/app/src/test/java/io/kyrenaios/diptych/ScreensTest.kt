@@ -23,7 +23,10 @@ class ScreensTest {
     private val desk get() = (rule.activity.application as App).desk
 
     @Before
-    fun begin() = rule.waitUntil(20_000) { desk.reading != null }
+    fun begin() {
+        rule.runOnUiThread { desk.settings.welcomed = true }
+        rule.waitUntil(20_000) { desk.reading != null }
+    }
 
     private fun shoot(name: String) {
         rule.waitForIdle()

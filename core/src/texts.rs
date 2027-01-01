@@ -5,7 +5,7 @@
 //! language: so they find more that repeats, and only a block is unpacked to
 //! read a passage. The file is never written to once it is made.
 
-use crate::page::{Author, Bit, Note, Page, Row, Work};
+use crate::page::{clean_title, Author, Bit, Note, Page, Row, Work};
 use crate::packed::Packed;
 use rusqlite::{OptionalExtension, params};
 use std::path::Path;
@@ -177,7 +177,7 @@ impl Texts {
             .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?)))?
             .map(|author| {
                 let (id, name, about) = author?;
-                let works = works.query_map([id], |r| Ok(Work { id: r.get(0)?, title: r.get(1)?, summary: r.get(2)? }))?.collect::<Result<_, _>>()?;
+                let works = works.query_map([id], |r| Ok(Work { id: r.get(0)?, title: clean_title(&r.get::<_, String>(1)?), summary: r.get(2)? }))?.collect::<Result<_, _>>()?;
                 Ok(Author { name, about, works })
             })
             .collect()
@@ -215,7 +215,7 @@ impl Texts {
             .map_err(|e| e.to_string())?;
         let Some((author, title, edition, translator, block, place)) = found else { return Ok(None) };
         let page = read(&self.file.part(block, place)?).ok_or("The passage is damaged.")?;
-        Ok(Some(Page { author, title, edition, translator, urn: format!("{work}:{passage}"), ..page }))
+        Ok(Some(Page { author, title: clean_title(&title), edition, translator, urn: format!("{work}:{passage}"), ..page }))
     }
 
     /// Where a passage is from.

@@ -1,5 +1,9 @@
 package io.kyrenaios.diptych
 
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -494,6 +498,7 @@ private fun Words(
     face: Page, spot: Spot, line: Shown, style: TextStyle, marks: List<Stretch>, chosen: Choice?, reading: Reading, choose: (Choice?, Boolean) -> Unit,
 ) {
     // What a finger does, for those who use a screen reader
+    var picking by remember(spot) { mutableStateOf(false) }
     val actions = remember(line, spot) {
         fun take(from: Int, last: Int, held: Boolean): Boolean {
             val row = spot.row.toUInt()
@@ -502,11 +507,27 @@ private fun Words(
         }
         if (line.text.isEmpty()) emptyList() else buildList {
             add(CustomAccessibilityAction("Choose this line") { take(0, line.text.length - 1, true) })
-            if (spot.side == Side.SOURCE) for (m in WORD.findAll(line.text)) {
-                add(CustomAccessibilityAction("Look up ${m.value}") { take(m.range.first, m.range.first, false) })
-            }
+            if (spot.side != Side.SOURCE) return@buildList
+            val all = WORD.findAll(line.text).toList()
+            // Android takes no more than 32 of them, and a section of prose has hundreds of words
+            if (all.size > 24) add(CustomAccessibilityAction("Look up a word") { picking = true; true })
+            else for (m in all) add(CustomAccessibilityAction("Look up ${m.value}") { take(m.range.first, m.range.first, false) })
         }
     }
+    if (picking) AlertDialog(
+        { picking = false }, { TextButton({ picking = false }) { Text("Cancel") } }, title = { Text("Look up a word") },
+        text = {
+            LazyColumn {
+                items(WORD.findAll(line.text).toList()) { m ->
+                    Text(m.value, Modifier.fillMaxWidth().clickable {
+                        picking = false
+                        val (row, at) = spot.row.toUInt() to m.range.first.toUInt()
+                        choose(reading.passage.choose(spot.side, row, at, row, at), false)
+                    }.padding(vertical = 14.dp), style = style)
+                }
+            }
+        },
+    )
     val placed = remember(face, spot) { Placed() }
     DisposableEffect(face, spot) {
         face.placed[spot] = placed

@@ -32,6 +32,8 @@ android {
             // The bridge as built for this computer, by native.sh
             it.systemProperty("jna.library.path", rootDir.resolve("../target/debug").path)
             it.systemProperty("shots", rootDir.resolve("shots").path)
+            // The whole file of the texts, for the tests that want prose
+            System.getenv("DIPTYCH_TEXTS")?.let { texts -> it.systemProperty("prose", texts) }
             it.testLogging { events("passed", "failed"); setExceptionFormat("full") }
         }
     }

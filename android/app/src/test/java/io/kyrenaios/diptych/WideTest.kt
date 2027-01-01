@@ -108,6 +108,25 @@ class WideTest {
         rule.runOnUiThread { desk.favour(desk.listed!!.id) }
     }
 
+    /** Android refuses more than 32 actions, with a crash. The tests do not ask Android. */
+    @Test
+    fun aLongSectionOffersAListOfItsWords() {
+        val file = File(System.getProperty("prose") ?: "none")
+        org.junit.Assume.assumeTrue(file.exists())
+        rule.runOnUiThread { desk.import(android.net.Uri.fromFile(file)) }
+        rule.waitUntil(30_000) { desk.shelves?.whole == true }
+        val work = desk.shelves!!.authors.first { it.name == "Plato" }.works.first { it.title == "Apology" }
+        rule.runOnUiThread { desk.openFrom(work.id, null) }
+        rule.waitUntil(10_000) { desk.reading?.title == "Apology" }
+        rule.waitForIdle()
+        val all = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNodes().map { it.config[SemanticsActions.CustomActions] }
+        assertTrue(all.isNotEmpty() && all.all { it.size <= 32 })
+        val pick = all.flatten().first { it.label == "Look up a word" }
+        rule.runOnUiThread { pick.action() }
+        rule.onNodeWithText("Cancel").assertExists()
+        shoot("prose")
+    }
+
     @Test
     fun theLicencesAreThere() {
         rule.runOnUiThread { desk.screens.add(Screen.About) }

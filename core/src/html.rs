@@ -64,7 +64,7 @@ impl Page {
         let heading = first(main, "div.font-hero").unwrap_or_default();
         let (author, title) = heading.split_once("――").unwrap_or(("", &heading));
         page.author = author.trim().into();
-        page.title = title.trim().into();
+        page.title = crate::page::clean_title(title.trim());
         for field in main.select(&select("dl > div")) {
             let value = first(field, "dd").unwrap_or_default();
             match first(field, "dt").as_deref() {
@@ -122,7 +122,7 @@ impl Author {
             .filter_map(|a| {
                 Some(Work {
                     id: a.attr("href")?.trim_end_matches('/').rsplit('/').next()?.into(),
-                    title: first(a, "h3")?,
+                    title: crate::page::clean_title(&first(a, "h3")?),
                     summary: first(a, "p").unwrap_or_default(),
                 })
             })

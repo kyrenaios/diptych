@@ -121,3 +121,23 @@ impl Page {
         })
     }
 }
+
+/// A title without the quoting of a spreadsheet, which a few came with.
+pub fn clean_title(title: &str) -> String {
+    match title.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
+        Some(inner) if inner.contains("\"\"") => inner.replace("\"\"", "\""),
+        _ => title.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn titles_lose_their_spreadsheet_quotes() {
+        assert_eq!(clean_title(r#""Apology for ""On Salaried Posts in Great Houses""""#), r#"Apology for "On Salaried Posts in Great Houses""#);
+        assert_eq!(clean_title(r#""Nigrinus""#), r#""Nigrinus""#);
+        assert_eq!(clean_title("Iliad"), "Iliad");
+    }
+}

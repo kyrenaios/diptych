@@ -155,6 +155,27 @@ pub fn in_text(bits: &[Bit], shown: usize) -> usize {
     at
 }
 
+/// The other way: from a character of the text of a side to where it is shown.
+/// With `end`, it is the end of something, which stays before a number.
+pub fn in_shown(bits: &[Bit], at: usize, end: bool) -> usize {
+    let (mut text, mut shown) = (0, 0);
+    for piece in pieces(bits) {
+        match piece {
+            Piece::Text(t) => {
+                let width = t.chars().count();
+                if at < text + width || (end && at == text + width) {
+                    return shown + at - text;
+                }
+                text += width;
+                shown += width;
+            }
+            Piece::Marker(m) => shown += m.chars().count() + 2,
+            Piece::Note(n) => shown += n.chars().count(),
+        }
+    }
+    shown
+}
+
 fn side(page: &Page, row: usize, side: Side) -> String {
     page.rows.get(row).map_or(String::new(), |r| text(if side == Side::Source { &r.source } else { &r.translation }))
 }

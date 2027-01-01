@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# Made by native.sh
+app/src/main/jniLibs/
+app/src/generated/
+shots/

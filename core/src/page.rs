@@ -83,6 +83,18 @@ impl Row {
 }
 
 impl Page {
+    /// The number in the margin of a row, and whether it is always to be seen:
+    /// of verse, every fifth is.
+    pub fn margin(&self, row: usize) -> (String, bool) {
+        let Some(marker) = self.rows[row].markers().next() else { return ("·".into(), false) };
+        if !self.verse {
+            return (marker.into(), true);
+        }
+        let line = marker.rsplit('.').next().unwrap_or(marker);
+        let fifth = line.parse::<u32>().is_ok_and(|n| n % 5 == 0);
+        if row == 0 { (marker.into(), true) } else { (line.into(), fifth) }
+    }
+
     /// The row a reference (7.143, §7.143, 7.143-7.145) points to.
     pub fn find(&self, reference: &str) -> Option<usize> {
         let wanted = reference.trim().trim_start_matches('§').trim();

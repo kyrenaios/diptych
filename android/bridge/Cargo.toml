@@ -1,0 +1,25 @@
+[package]
+name = "diptych-android"
+description = "What the Android app asks of Diptych's core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "diptych_android"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+diptych-core = { workspace = true, features = ["net"] }
+ttf-parser = "0.25"
+uniffi = "0.33"

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core", "desktop", "maintain"]
+members = ["core", "desktop", "maintain", "android/bridge"]
 default-members = ["core", "desktop"]
 
 [workspace.package]

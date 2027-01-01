@@ -1,0 +1,25 @@
+#!/bin/sh
+# Builds the bridge to the core for phones and the emulator, its Kotlin side,
+# and the bridge for this computer, which the tests use. Needs ANDROID_NDK_ROOT
+# and the Rust targets aarch64-linux-android and x86_64-linux-android.
+set -e
+cd "$(dirname "$0")/.."
+bin=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android28-clang
+export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=$bin/x86_64-linux-android28-clang
+export CC_aarch64_linux_android=$bin/aarch64-linux-android28-clang
+export CC_x86_64_linux_android=$bin/x86_64-linux-android28-clang
+export AR_aarch64_linux_android=$bin/llvm-ar AR_x86_64_linux_android=$bin/llvm-ar
+app=android/app/src
+mkdir -p $app/main/jniLibs/arm64-v8a $app/main/jniLibs/x86_64
+
+# Without the symbols of this one the Kotlin side cannot be made
+cargo build -p diptych-android --features bindgen
+cargo run -q -p diptych-android --features bindgen --bin uniffi-bindgen -- generate --no-format \
+	--library target/debug/libdiptych_android.so --language kotlin --out-dir $app/generated/kotlin
+
+# Pages of 16 KB, which newer phones have
+RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" \
+	cargo build --release -p diptych-android --target aarch64-linux-android --target x86_64-linux-android
+cp target/aarch64-linux-android/release/libdiptych_android.so $app/main/jniLibs/arm64-v8a/
+cp target/x86_64-linux-android/release/libdiptych_android.so $app/main/jniLibs/x86_64/

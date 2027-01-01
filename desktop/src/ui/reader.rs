@@ -422,18 +422,6 @@ fn choose_by(ui: &Rc<Ui>, number: &gtk::Label, row: usize) {
     number.add_controller(click);
 }
 
-/// The number shown in the margin, and whether it always shows: of lines,
-/// every fifth and the first. The others show under the pointer.
-fn margin(page: &Page, index: usize) -> (String, bool) {
-    let Some(marker) = page.rows[index].markers().next() else { return ("·".into(), false) };
-    if !page.verse {
-        return (marker.into(), true);
-    }
-    let line = marker.rsplit('.').next().unwrap_or(marker);
-    let fifth = line.parse::<u32>().is_ok_and(|n| n % 5 == 0);
-    if index == 0 { (marker.into(), true) } else { (line.into(), fifth) }
-}
-
 pub fn show(ui: &Rc<Ui>, page: &Rc<Page>) {
     let reader = &ui.reader;
     while let Some(child) = reader.column.first_child() {
@@ -467,7 +455,7 @@ pub fn show(ui: &Rc<Ui>, page: &Rc<Page>) {
         if !page.verse {
             line.add_css_class("prose");
         }
-        let (name, always) = margin(page, i);
+        let (name, always) = page.margin(i);
         let number = label(&name, if always { &["marker"] } else { &["marker", "quiet"] });
         number.set_tooltip_text(Some("Choose the line; with Shift, several"));
         number.set_cursor_from_name(Some("pointer"));

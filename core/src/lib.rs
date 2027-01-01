@@ -9,6 +9,8 @@ pub mod html;
 pub mod notes;
 pub mod packed;
 pub mod page;
+#[cfg(feature = "net")]
+pub mod service;
 pub mod spans;
 #[cfg(feature = "html")]
 pub mod store;

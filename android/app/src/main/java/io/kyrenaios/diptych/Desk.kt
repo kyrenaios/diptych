@@ -31,11 +31,14 @@ class Reading(
     val lines = passage.lines()
     val at = names.indexOf(name)
     var entries by mutableStateOf(emptyList<Entry>())
+    val talk = Talk()
+    /** A line to show. */
+    var jump by mutableStateOf<Int?>(null)
 }
 
 data class Recent(val work: String, val name: String, val author: String, val title: String)
 
-enum class Screen { Shelves, Work, Face, AddFace, Files, Help }
+enum class Screen { Shelves, Work, Face, AddFace, Files, Help, Connect }
 
 /** All that the app holds, for as long as it runs: the screens only show it. */
 class Desk(val context: Context) {
@@ -175,9 +178,10 @@ class Desk(val context: Context) {
             runCatching {
                 val names = library.passages(work)
                 val passage = (name ?: names.firstOrNull())?.let { library.passage(work, it) } ?: return@runCatching null
-                Reading(passage, names).also { it.entries = notebook.on(passage, library) }
+                Reading(passage, names).also { it.entries = notebook.on(passage, library); it.talk.saved = notebook.saved(passage) }
             }.onFailure { say(it) }.getOrNull()
         } ?: return false
+        reading?.talk?.stop()
         settings.row = row
         settings.offset = offset
         reading = got
@@ -235,6 +239,94 @@ class Desk(val context: Context) {
     fun addNote(on: Choice?, body: String, model: String = "") = note { r, _ -> add(r.passage, on, body, model) }
     fun rewriteNote(id: Long, body: String) = note { r, library -> rewrite(r.passage, library, id, body) }
     fun deleteNote(id: Long) = note { _, _ -> delete(id) }
+
+    // The AI
+
+    val keys = Keys(context.noBackupFilesDir)
+    var connected by mutableStateOf(Service.entries.filter { keys.has(it) }.toSet())
+        private set
+    /** Those of the service that is asked, as far as is known. */
+    var models by mutableStateOf(emptyList<Model>())
+        private set
+    /** Other addresses of the services, for tests. */
+    var services: (Service) -> String? = { null }
+
+    /** The model that is asked. */
+    val model: Model? get() {
+        val id = if (settings.service == Service.GEMINI) settings.geminiModel else settings.claudeModel
+        return models.firstOrNull { it.id == id } ?: id.takeIf { it.isNotEmpty() }?.let { Model(it, it) } ?: models.firstOrNull()
+    }
+
+    fun use(model: Model) = if (settings.service == Service.GEMINI) settings.geminiModel = model.id else settings.claudeModel = model.id
+
+    fun choose(service: Service) {
+        settings.service = service
+        models = emptyList()
+        if (service in connected) scope.launch { listModels() }
+    }
+
+    /** Ask the service which models there are now. */
+    suspend fun listModels() {
+        val service = settings.service
+        val got = withContext(Dispatchers.IO) { runCatching { models(service, keys.get(service)!!, services(service)) }.getOrNull() } ?: return
+        if (service == settings.service) models = got
+    }
+
+    /** Try a key, and keep it if it works. Otherwise says why it does not. */
+    suspend fun connect(service: Service, key: String): String? {
+        val got = withContext(Dispatchers.IO) { runCatching { models(service, key, services(service)).also { keys.put(service, key) } } }
+        val all = got.getOrElse { return it.message ?: it.toString() }
+        connected = connected + service
+        if (service == settings.service) models = all
+        return null
+    }
+
+    fun disconnect(service: Service) {
+        keys.forget(service)
+        connected = connected - service
+        models = emptyList()
+    }
+
+    /** Ask about the passage; or once more, in place of an answer. */
+    fun ask(question: String, again: Exchange? = null) {
+        val r = reading ?: return
+        val talk = r.talk
+        if (question.isBlank() || talk.pending != null) return
+        talk.pending = question
+        talk.trouble = null
+        val service = settings.service
+        val mode = settings.mode
+        talk.job = scope.launch {
+            val got = withContext(Dispatchers.IO) {
+                runCatching {
+                    val key = keys.get(service) ?: error("The key cannot be read any more. Please enter it again.")
+                    if (model == null) withContext(Dispatchers.Main) { listModels() }
+                    val with = model ?: error("The service does not say which models it has. Is there a connection?")
+                    val prompt = r.passage.prompt(mode.toUInt(), talk.exchanges.filter { it != again }, question)
+                    val answer = async { ask(service, key, with.id, prompt.system, prompt.input, services(service)) }
+                    Exchange(question, answer.await(), with.name, modes()[mode])
+                }
+            }
+            // Stopped meanwhile, or the passage was left
+            if (!isActive) return@launch
+            got.onSuccess { e ->
+                val at = talk.exchanges.indexOf(again)
+                if (at >= 0) talk.exchanges[at] = e else talk.exchanges.add(e)
+            }.onFailure { talk.trouble = it.message; talk.draft = talk.draft.ifEmpty { question } }
+            talk.pending = null
+        }
+    }
+
+    /** Save an answer with its question, or forget it. */
+    fun keep(e: Exchange, saved: Boolean) {
+        val r = reading ?: return
+        scope.launch {
+            r.talk.saved = withContext(Dispatchers.IO) {
+                runCatching { if (saved) notebook.save(r.passage, e) else notebook.forget(r.passage, e.question) }.onFailure { say(it) }
+                runCatching { notebook.saved(r.passage) }.getOrDefault(r.talk.saved)
+            }
+        }
+    }
 
     fun say(what: String) { scope.launch { trouble = what } }
     private fun say(what: Throwable) = say(what.message ?: what.toString())

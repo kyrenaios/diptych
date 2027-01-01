@@ -25,6 +25,7 @@ object Icons {
     val left = icon("M14.500 5.500L8 12l6.500 6.500")
     val right = icon("M9.500 5.500L16 12l-6.500 6.500")
     val down = icon("M6 9.500l6 6 6-6")
+    val up = icon("M12 19.500V5M5.500 11.500L12 5l6.500 6.500")
     val close = icon("M6 6l12 12M18 6L6 18")
     val check = icon("M5 12.500l4.500 4.500L19 7.500")
     val add = icon("M12 5v14M5 12h14")

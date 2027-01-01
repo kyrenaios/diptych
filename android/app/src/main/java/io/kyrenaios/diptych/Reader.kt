@@ -29,7 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { Appearance, Passages, Notes, Write }
+private enum class Sheet { Appearance, Passages, Companion, Write }
 
 @Composable
 fun look(desk: Desk, greek: Boolean): Look {
@@ -52,6 +52,14 @@ fun ReaderScreen(desk: Desk) {
     var chosen by remember(reading) { mutableStateOf<Choice?>(null) }
     var held by remember(reading) { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var tab by remember { mutableIntStateOf(0) }
+    /** Ask about words: at once if that can be done. */
+    fun explain(c: Choice) {
+        chosen = null
+        tab = 0
+        sheet = Sheet.Companion
+        if (settings.service in desk.connected) desk.ask(explaining(c.text)) else reading.talk.draft = explaining(c.text)
+    }
     val word = chosen?.takeIf { !held && it.side == Side.SOURCE }
 
     BackHandler(chosen != null || (settings.flips && turned)) { if (chosen != null) chosen = null else turned = false }
@@ -73,6 +81,7 @@ fun ReaderScreen(desk: Desk) {
             if (c != null && word == null) ChoiceBar(
                 onUnderline = { desk.addNote(c, ""); chosen = null },
                 onNote = { sheet = Sheet.Write },
+                onAsk = { reading.talk.draft = "About “${c.text.replace('\n', ' ')}” (${c.place}): "; chosen = null; tab = 0; sheet = Sheet.Companion },
                 onClear = { chosen = null },
             ) else BottomAppBar {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -86,7 +95,8 @@ fun ReaderScreen(desk: Desk) {
                 if (settings.flips) FilledTonalIconButton({ chosen = null; turned = !turned }) {
                     Icon(Icons.flip, if (turned) "Show the original" else "Show the translation")
                 }
-                IconButton({ sheet = Sheet.Notes }, Modifier.padding(end = 8.dp)) { Icon(Icons.notes, "Notes") }
+                IconButton({ tab = 1; sheet = Sheet.Companion }) { Icon(Icons.notes, "Notes") }
+                IconButton({ tab = 0; sheet = Sheet.Companion }, Modifier.padding(end = 8.dp)) { Icon(Icons.ask, "Ask") }
             }
             }
         },
@@ -101,11 +111,11 @@ fun ReaderScreen(desk: Desk) {
         }
     }
 
-    if (word != null) WordSheet(desk, reading, word, look, onNote = { held = true; sheet = Sheet.Write }, onClose = { chosen = null })
+    if (word != null) WordSheet(desk, reading, word, look, onNote = { held = true; sheet = Sheet.Write }, onAsk = { explain(word) }, onClose = { chosen = null })
     when (sheet) {
         Sheet.Appearance -> AppearanceSheet(desk) { sheet = null }
         Sheet.Passages -> PassageSheet(desk, reading) { sheet = null }
-        Sheet.Notes -> NotesSheet(desk, reading, look) { sheet = null }
+        Sheet.Companion -> CompanionSheet(desk, reading, look, tab, { tab = it }, { reading.jump = it; turned = false; sheet = null }) { sheet = null }
         Sheet.Write -> WriteSheet(chosen, look, "", { sheet = null }) { desk.addNote(chosen, it); chosen = null; sheet = null }
         null -> {}
     }
@@ -113,7 +123,7 @@ fun ReaderScreen(desk: Desk) {
 
 /** What can be done with the words that were chosen. */
 @Composable
-private fun ChoiceBar(onUnderline: () -> Unit, onNote: () -> Unit, onClear: () -> Unit) = BottomAppBar {
+private fun ChoiceBar(onUnderline: () -> Unit, onNote: () -> Unit, onAsk: () -> Unit, onClear: () -> Unit) = BottomAppBar {
     @Composable
     fun action(name: String, icon: androidx.compose.ui.graphics.vector.ImageVector, act: () -> Unit) = TextButton(act) {
         Icon(icon, null, Modifier.size(20.dp))
@@ -121,6 +131,7 @@ private fun ChoiceBar(onUnderline: () -> Unit, onNote: () -> Unit, onClear: () -
     }
     action("Underline", Icons.underline, onUnderline)
     action("Note", Icons.note, onNote)
+    action("Ask", Icons.ask, onAsk)
     Spacer(Modifier.weight(1f))
     IconButton(onClear) { Icon(Icons.close, "Clear the choice") }
 }
@@ -140,7 +151,7 @@ fun spelled(spans: List<Span>, greek: androidx.compose.ui.text.font.FontFamily, 
 
 /** What the dictionaries say of a word. */
 @Composable
-private fun WordSheet(desk: Desk, reading: Reading, word: Choice, look: Look, onNote: () -> Unit, onClose: () -> Unit) {
+private fun WordSheet(desk: Desk, reading: Reading, word: Choice, look: Look, onNote: () -> Unit, onAsk: () -> Unit, onClose: () -> Unit) {
     val lexicon = desk.lexicon
     val greek = desk.faces.of(desk.settings.greekFace, Role.Greek).family
     val found by produceState<Found?>(null, word.text, lexicon) {
@@ -155,6 +166,7 @@ private fun WordSheet(desk: Desk, reading: Reading, word: Choice, look: Look, on
                 IconButton({ desk.addNote(word, ""); onClose() }) { Icon(Icons.underline, "Underline") }
                 IconButton(onNote) { Icon(Icons.note, "Write a note") }
             }
+            FilledTonalButton(onAsk, Modifier.fillMaxWidth()) { Icon(Icons.ask, null, Modifier.size(20.dp)); Text("Explain here", Modifier.padding(start = 8.dp)) }
             val lemmas = found?.lemmas
             when {
                 lexicon == null -> Column(Modifier.padding(vertical = 16.dp)) {
@@ -261,19 +273,22 @@ private fun PassageSheet(desk: Desk, reading: Reading, onClose: () -> Unit) = Mo
     }
 }
 
-/** The reader's notes, those that came with the text, and where it is from. */
+/** Questions; the reader's notes, those that came with the text, and where it is from. */
 @Composable
-private fun NotesSheet(desk: Desk, reading: Reading, look: Look, onClose: () -> Unit) = ModalBottomSheet(onClose) {
-    var tab by remember { mutableIntStateOf(0) }
+private fun CompanionSheet(
+    desk: Desk, reading: Reading, look: Look, tab: Int, onTab: (Int) -> Unit, onPlace: (Int) -> Unit, onClose: () -> Unit,
+) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(tab == 0)) {
     var writing by remember { mutableStateOf<Entry?>(null) }
     var fresh by remember { mutableStateOf(false) }
     val remarks = remember(reading) { reading.passage.remarks() }
     PrimaryTabRow(tab, containerColor = Color.Transparent) {
-        Tab(tab == 0, { tab = 0 }, text = { Text("Notes") })
-        Tab(tab == 1, { tab = 1 }, text = { Text("Source") })
+        listOf("Ask", "Notes", "Source").forEachIndexed { i, name -> Tab(tab == i, { onTab(i) }, text = { Text(name) }) }
     }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    if (tab == 0) LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (tab == 0) {
+        LaunchedEffect(desk.settings.service) { if (desk.models.isEmpty() && desk.settings.service in desk.connected) desk.listModels() }
+        AskTab(desk, reading, look, onPlace) { onClose(); desk.screens.add(Screen.Connect) }
+    } else if (tab == 1) LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { FilledTonalButton({ fresh = true }) { Text("Write about the passage") } }
         if (reading.entries.isNotEmpty()) item { Text("Yours", color = quiet) }
         items(reading.entries, { it.id }) { e ->

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the bridge to the core for phones and the emulator, its Kotlin side,
 # and the bridge for this computer, which the tests use. Needs ANDROID_NDK_ROOT
-# and the Rust targets aarch64-linux-android and x86_64-linux-android.
+# and the Rust targets aarch64-linux-android and x86_64-linux-android. With
+# “tests”, only what the tests need.
 set -e
 cd "$(dirname "$0")/.."
 bin=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin
@@ -17,6 +18,7 @@ mkdir -p $app/main/jniLibs/arm64-v8a $app/main/jniLibs/x86_64
 cargo build -p diptych-android --features bindgen
 cargo run -q -p diptych-android --features bindgen --bin uniffi-bindgen -- generate --no-format \
 	--library target/debug/libdiptych_android.so --language kotlin --out-dir $app/generated/kotlin
+[ "$1" = tests ] && exit
 
 # Pages of 16 KB, which newer phones have
 RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" \

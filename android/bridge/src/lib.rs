@@ -6,12 +6,14 @@ mod lexicon;
 mod load;
 mod notebook;
 mod passage;
+mod service;
 
 pub use font::*;
 pub use lexicon::*;
 pub use load::*;
 pub use notebook::*;
 pub use passage::*;
+pub use service::*;
 
 uniffi::setup_scaffolding!();
 

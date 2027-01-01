@@ -26,6 +26,15 @@ class Settings(private val kept: SharedPreferences) {
     private var files by text("wanted", "")
     var onlyWifi by bool("only-wifi", true)
 
+    /** Which AI is asked, and how. */
+    var service: io.kyrenaios.diptych.core.Service
+        get() = io.kyrenaios.diptych.core.Service.entries.firstOrNull { it.name == asked } ?: io.kyrenaios.diptych.core.Service.GEMINI
+        set(value) { asked = value.name }
+    private var asked by text("service", "")
+    var geminiModel by text("model-gemini", "")
+    var claudeModel by text("model-claude", "")
+    var mode by int("mode", 0)
+
     /** The passages read last, newest first: a work, a name and a title to a line. */
     var recent by text("recent", "")
     /** The line at the top of the last, and how far it is scrolled. */

@@ -200,6 +200,10 @@ fun Leaf(
     val onBack by rememberUpdatedState(showsBack)
     val scrolled by rememberUpdatedState(onScroll)
     LaunchedEffect(face) { snapshotFlow { face.place() }.collectLatest { delay(300); scrolled(it.first, it.second) } }
+    LaunchedEffect(reading.jump) {
+        // After the heading
+        reading.jump?.let { face.list.animateScrollToItem(it + 1); reading.jump = null }
+    }
     val accent = MaterialTheme.colorScheme.primary
 
     Box(

@@ -4,19 +4,16 @@
 use super::Ui;
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
-use diptych_core::page::Author;
+use diptych::library::Library as Texts;
 use diptych::settings::Settings;
-use diptych_core::store::{self, Store};
 use std::rc::Rc;
-use std::time::Duration;
 
 pub struct Library {
     pub view: adw::NavigationView,
     authors: gtk::ListBox,
     search: gtk::SearchEntry,
     language: adw::ToggleGroup,
-    progress: gtk::ProgressBar,
-    status: gtk::Label,
+    pub foot: super::texts::Foot,
 }
 
 fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
@@ -126,8 +123,7 @@ impl Library {
             language.add(adw::Toggle::builder().name(name).label(label).build());
         }
         language.set_active_name(Some("all"));
-        let progress = gtk::ProgressBar::builder().css_classes(["thin"]).build();
-        let status = gtk::Label::builder().css_classes(["sync"]).xalign(0.0).build();
+        let foot = super::texts::Foot::new();
 
         let top = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -138,17 +134,6 @@ impl Library {
             .build();
         top.append(&search);
         top.append(&language);
-        let bottom = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(4)
-            .margin_start(14)
-            .margin_end(14)
-            .margin_top(8)
-            .margin_bottom(10)
-            .build();
-        bottom.append(&status);
-        bottom.append(&progress);
-
         let bars = adw::ToolbarView::new();
         let header = adw::HeaderBar::builder().show_end_title_buttons(false).build();
         header.pack_end(
@@ -161,33 +146,11 @@ impl Library {
         bars.add_top_bar(&header);
         bars.add_top_bar(&top);
         bars.set_content(Some(&scrolled(&authors)));
-        bars.add_bottom_bar(&bottom);
+        bars.add_bottom_bar(&foot.view);
         let view = adw::NavigationView::new();
         view.add(&adw::NavigationPage::new(&bars, "Library"));
-        Library { view, authors, search, language, progress, status }
+        Library { view, authors, search, language, foot }
     }
-}
-
-/// The authors downloaded so far, by name.
-fn read_authors() -> Vec<Author> {
-    let read = || -> rusqlite::Result<Vec<Author>> {
-        let store = Store::open(&store::default_path())?;
-        let ids = store
-            .db
-            .prepare("SELECT id FROM pages WHERE kind = 'author' AND status = 1")?
-            .query_map([], |r| r.get::<_, i64>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(ids
-            .into_iter()
-            .filter_map(|id| Author::parse(&store.html(id).ok()??))
-            .collect())
-    };
-    let mut authors = read().unwrap_or_else(|e| {
-        eprintln!("diptych: {e}");
-        Vec::new()
-    });
-    authors.sort_by_key(|a| a.name.to_lowercase());
-    authors
 }
 
 pub fn connect(ui: &Rc<Ui>) {
@@ -217,49 +180,27 @@ pub fn connect(ui: &Rc<Ui>) {
         }
     });
 
-    glib::spawn_future_local({
-        let ui = weak.clone();
-        async move {
-            let authors = gio::spawn_blocking(read_authors).await.unwrap_or_default();
-            let Some(ui) = ui.upgrade() else { return };
-            for (i, a) in authors.iter().enumerate() {
-                let count = match &a.works[..] {
-                    [work] => work.title.clone(),
-                    works => format!("{} works", works.len()),
-                };
-                let language = a.about.split(" · ").next().unwrap_or_default();
-                ui.authors.borrow_mut().push(a.clone());
-                AUTHORS.add(&ui, &ui.shelves.authors, i, &row(&a.name, &format!("{language} · {count}")), a.key());
-            }
-        }
-    });
-
-    let refresh = move || {
-        let Some(ui) = weak.upgrade() else { return glib::ControlFlow::Break };
-        if let Ok((done, left)) = ui.store.progress() {
-            ui.shelves.progress.set_visible(left > 0);
-            ui.shelves.progress.set_fraction(done as f64 / (done + left).max(1) as f64);
-            ui.shelves.status.set_text(&match left {
-                0 => format!("{} pages, all offline", grouped(done)),
-                _ => format!("{} of {} pages offline", grouped(done), grouped(done + left)),
-            });
-        }
-        glib::ControlFlow::Continue
-    };
-    refresh();
-    glib::timeout_add_local(Duration::from_secs(5), refresh);
+    fill(ui);
 }
 
-fn grouped(n: i64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push('\u{202f}');
+/// List the authors there are.
+pub fn fill(ui: &Rc<Ui>) {
+    let weak = Rc::downgrade(ui);
+    glib::spawn_future_local(async move {
+        let authors = gio::spawn_blocking(|| Texts::open().0.authors()).await.unwrap_or_default();
+        let Some(ui) = weak.upgrade() else { return };
+        ui.shelves.view.pop();
+        ui.shelves.authors.remove_all();
+        ui.authors.replace(authors.clone());
+        for (i, a) in authors.iter().enumerate() {
+            let count = match &a.works[..] {
+                [work] => work.title.clone(),
+                works => format!("{} works", works.len()),
+            };
+            let language = a.about.split(" · ").next().unwrap_or_default();
+            AUTHORS.add(&ui, &ui.shelves.authors, i, &row(&a.name, &format!("{language} · {count}")), a.key());
         }
-        out.push(c);
-    }
-    out
+    });
 }
 
 fn show_works(ui: &Rc<Ui>, author: usize) {
@@ -284,18 +225,7 @@ fn show_works(ui: &Rc<Ui>, author: usize) {
 
 /// Open a work, by its short id, at its beginning.
 fn open_work(ui: &Rc<Ui>, id: &str) {
-    let urn = ["greekLit", "latinLit"].iter().find_map(|corpus| {
-        let work = format!("urn:cts:{corpus}:{id}");
-        ui.store
-            .db
-            .query_row(
-                "SELECT work || ':' || passage FROM pages
-                 WHERE work = ?1 AND kind = 'read' ORDER BY id LIMIT 1",
-                [work],
-                |r| r.get::<_, String>(0),
-            )
-            .ok()
-    });
+    let urn = ui.texts.borrow().first(id);
     match urn {
         Some(urn) => {
             ui.go(&urn);
@@ -303,7 +233,7 @@ fn open_work(ui: &Rc<Ui>, id: &str) {
                 ui.library.set_show_sidebar(false);
             }
         }
-        None => ui.reader.say("No English text yet", "This work has no page in the Reader's list of English texts."),
+        None => ui.reader.say("No English text yet", "This work has no English translation here."),
     }
 }
 
@@ -389,6 +319,5 @@ mod tests {
         assert_eq!(rank("plato republic", "Republic", &words), 0);
         assert_eq!(rank("tertullian on repentance", "On Repentance", &words), 1);
         assert_eq!(rank("ausonius protrepticus", "Protrepticus", &words), 2);
-        assert_eq!(grouped(60571), "60\u{202f}571");
     }
 }

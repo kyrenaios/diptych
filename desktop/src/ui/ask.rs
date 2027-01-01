@@ -9,7 +9,7 @@ use diptych::pango::{self, escape, greek};
 use diptych_core::ask::{MODES, prompt};
 use diptych_core::notes::{self, Note, Proposal, Saved, Spot};
 use diptych_core::spans::{self, Answer, Kind};
-use diptych_core::{html, page};
+use diptych_core::page;
 use diptych::theme;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -661,31 +661,14 @@ pub fn show_notes(ui: &Rc<Ui>) {
     }
 
     empty(&a.source);
-    let work = page.urn.rsplit(':').nth(1).unwrap_or_default();
-    let licence = ui
-        .store
-        .db
-        .query_row("SELECT id FROM pages WHERE kind = 'work' AND work = ?1", [work], |r| r.get::<_, i64>(0))
-        .ok()
-        .and_then(|id| html::licence(&ui.store.html(id).ok()??))
-        .unwrap_or_else(|| "See the page of the work.".into());
-    let accessed = ui
-        .store
-        .db
-        .query_row(
-            "SELECT date(fetched_at, 'unixepoch', 'localtime') FROM pages
-             WHERE kind = 'read' AND work || ':' || passage = ?1 AND work = ?2",
-            [page.urn.as_str(), page.urn.rsplit_once(':').map_or("", |u| u.0)],
-            |r| r.get::<_, String>(0),
-        )
-        .unwrap_or_default();
+    let from = ui.texts.borrow().source(&page);
     let urn = page.urn.clone();
     for (name, value) in [
         ("Edition", page.edition.as_str()),
-        ("Licence of the original", &licence),
+        ("Licence of the original", &from.licence),
         ("Translation and notes", "Humanitext Reader, AI translation, CC BY 4.0"),
         ("Made by", &page.translator),
-        ("Accessed", &accessed),
+        ("Accessed", &from.accessed),
         ("CTS URN", &urn),
     ] {
         if value.is_empty() {

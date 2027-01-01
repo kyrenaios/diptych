@@ -224,6 +224,13 @@ pub fn show(ui: &Rc<Ui>) {
         &typefaces(ui, list, titles, "ΟΜΗΡΟΣ  HOMER", &s.display, |s, v| s.display = v),
     ));
 
+    let dialog = adw::Dialog::builder().title("Settings").content_width(content_width).content_height(content_height).build();
+    let shown = dialog.downgrade();
+    page.add(&super::texts::settings(ui, move || {
+        if let Some(dialog) = shown.upgrade() {
+            dialog.close();
+        }
+    }));
     let ai = adw::PreferencesGroup::builder().title("AI").description("The models are those agy offers, asked at each start").build();
     let orchestrators = adw::SwitchRow::builder()
         .title("Hide orchestrator models")
@@ -259,5 +266,6 @@ pub fn show(ui: &Rc<Ui>) {
     } else {
         bars.set_content(Some(&page));
     }
-    adw::Dialog::builder().title("Settings").content_width(content_width).content_height(content_height).child(&bars).build().present(Some(&ui.window));
+    dialog.set_child(Some(&bars));
+    dialog.present(Some(&ui.window));
 }

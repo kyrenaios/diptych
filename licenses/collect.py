@@ -9,18 +9,19 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 meta = json.loads(subprocess.run(
-    ["cargo", "metadata", "--format-version", "1", "--filter-platform", "x86_64-unknown-linux-gnu"],
+    ["cargo", "metadata", "--manifest-path", "desktop/Cargo.toml", "--format-version", "1", "--filter-platform", "x86_64-unknown-linux-gnu"],
     cwd=here.parent, check=True, capture_output=True, text=True).stdout)
 nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
 packages = {p["id"]: p for p in meta["packages"]}
-root = meta["resolve"]["root"]
+root = next(i for i, p in packages.items() if p["name"] == "diptych")
+ours = set(meta["workspace_members"])
 seen, todo = set(), [root]
 while todo:
     i = todo.pop()
     if i not in seen:
         seen.add(i)
         todo += [d["pkg"] for d in nodes[i]["deps"] if any(k["kind"] is None for k in d["dep_kinds"])]
-seen.discard(root)
+seen -= ours
 linked = sorted((packages[i] for i in seen), key=lambda p: (p["name"], p["version"]))
 
 NAME = re.compile(r"(?i)(licen[cs]e|copying|copyright|notice|unlicense)")

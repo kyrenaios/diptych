@@ -37,5 +37,5 @@ check() {
 
 package() {
 	cd diptych
-	make install DESTDIR="$pkgdir" PREFIX=/usr UNITDIR=/usr/lib/systemd/user
+	make install DESTDIR="$pkgdir" PREFIX=/usr
 }

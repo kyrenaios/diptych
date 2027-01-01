@@ -37,17 +37,16 @@ Recommended typefaces are GFS Didot, EB Garamond and Fira Sans.
 
 ## Get the texts
 
-Diptych comes without texts. To download them in the background:
+Diptych comes without texts, and offers to download them when it first opens:
+one file of about 155 MB, from
+[its releases](https://github.com/kyrenaios/diptych-texts/releases). You can
+pause the download, and it goes on where it was. Or download the file yourself,
+on any computer, and choose Open a file.
 
-```
-systemctl --user enable --now diptych-sync
-```
-
-This takes at least 8 hours for all of the 60,000 or so pages, because it
-fetches no more than two pages a second. It slows down when the site does, and
-stops if the site refuses. Please leave it at that pace. You can stop it at any
-time, and it goes on where it was at the next login. Homer, Plato and Aristotle
-come first.
+Settings has a button to look for newer texts: Diptych never does so by itself.
+If you have the pages that earlier versions fetched one by one, they go on
+working. You can change to the file there too, and then delete them: your notes
+are kept apart, and stay.
 
 The dictionaries (55 MB to download, about 480 MB on the disk) are offered the
 first time you look up a word.
@@ -94,8 +93,10 @@ not part of it, and has its own licences:
 
 - Translations and notes: Humanitext Reader, AI translation, CC BY 4.0
 - Greek and Latin texts: the Perseus Digital Library, the Humanitext Project,
-  Open Greek and Latin, and the Institut für neutestamentliche Textforschung,
+  Open Greek and Latin, Digital Digesta, and the Institut für neutestamentliche Textforschung,
   CC BY-SA or CC BY; the Source tab says which for each work
+- The file of the texts as a whole: CC BY-SA 4.0. It holds the text of the pages
+  of the Humanitext Reader, otherwise unchanged
 - Dictionaries: the Perseus Digital Library, corrected by Helma Dik and
   Logeion, CC BY-SA 4.0
 - Forms of words: Morpheus, by the Perseus Digital Library, CC BY-SA 3.0 US,
@@ -106,3 +107,13 @@ The Rust libraries are listed in
 tests in [its own credits](tests/fixtures/README.md). The passages in the
 screenshot are from the Humanitext Reader and the Perseus Digital Library, and
 the dictionary entry from Perseus and Logeion.
+
+## For maintainers
+
+- `core` is what does without a screen, `desktop` the GTK app, and `maintain`
+  the tools that make the file of the texts.
+- `cargo run --release -p diptych-maintain --bin diptych-sync` fetches the pages
+  of the Humanitext Reader that are new or changed, at most two a second. Only
+  the maintainer needs to: please do not run it to get the texts.
+- `diptych-release PAGES FOLDER` makes the file from them, and the `texts.json`
+  that the apps look at. Both go into a release named by its date.

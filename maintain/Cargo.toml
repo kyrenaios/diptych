@@ -16,7 +16,7 @@ name = "diptych-release"
 path = "src/release.rs"
 
 [dependencies]
-diptych-core = { workspace = true, features = ["html", "make"] }
+diptych-core = { workspace = true, features = ["html", "make", "net"] }
 rusqlite.workspace = true
 ureq.workspace = true
 zstd = { version = "0.13", default-features = false, features = ["zdict_builder"] }

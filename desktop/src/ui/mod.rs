@@ -10,21 +10,23 @@ mod grip;
 mod library;
 mod reader;
 mod sides;
+mod texts;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use diptych_core::notes::Notes;
 use diptych_core::page::{Author, Page};
+use diptych::library::Library;
 use diptych::settings::{COMPANION, LIBRARY, Settings};
-use diptych_core::store::{self, Store};
+use diptych_core::store;
 use diptych::theme;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
 
 pub struct Ui {
     pub settings: RefCell<Settings>,
-    pub store: Store,
+    /// The texts.
+    pub texts: RefCell<Library>,
     pub notes: Notes,
     pub desk: annotate::Desk,
     pub css: gtk::CssProvider,
@@ -37,8 +39,6 @@ pub struct Ui {
     pub popup: dictionary::Popup,
     pub authors: RefCell<Vec<Author>>,
     pub page: RefCell<Option<Rc<Page>>>,
-    /// Counts the pages opened: a wait for an earlier one gives up.
-    pub turn: Cell<u64>,
 }
 
 /// The most of the window a side pane takes, whatever its width: the text
@@ -80,14 +80,7 @@ fn edge(child: &impl IsA<gtk::Widget>, grip: &gtk::Box, side: gtk::Align) -> gtk
 }
 
 pub fn open(app: &adw::Application, page: Option<String>) {
-    let store = match Store::open(&store::default_path()) {
-        Ok(store) => store,
-        Err(e) => {
-            eprintln!("diptych: {}: {e}", store::default_path().display());
-            app.quit();
-            return;
-        }
-    };
+    let (library_there, unreadable) = Library::open();
     let own = store::default_path().with_file_name("notes.sqlite");
     let notes = match Notes::open(&own) {
         Ok(notes) => notes,
@@ -146,7 +139,7 @@ pub fn open(app: &adw::Application, page: Option<String>) {
 
     let ui = Rc::new(Ui {
         settings: RefCell::new(settings),
-        store,
+        texts: RefCell::new(library_there),
         notes,
         desk: Default::default(),
         css,
@@ -159,7 +152,6 @@ pub fn open(app: &adw::Application, page: Option<String>) {
         popup,
         authors: RefCell::default(),
         page: RefCell::default(),
-        turn: Cell::new(0),
     });
     ui.restyle();
     ui.relayout();
@@ -181,11 +173,15 @@ pub fn open(app: &adw::Application, page: Option<String>) {
     reader::connect(&ui);
     ask::connect(&ui);
     dictionary::connect(&ui);
+    texts::connect(&ui);
 
     let last = page.unwrap_or_else(|| ui.settings.borrow().last.clone());
     ui.go(&last);
     ui.window.present();
     ui.reader.focus();
+    if let Some(why) = unreadable {
+        ui.tell("The texts cannot be read", &why);
+    }
     // The handlers hold it weakly: it lives as long as its window
     let window = ui.window.clone();
     let alive = RefCell::new(Some(ui));
@@ -312,43 +308,24 @@ impl Ui {
         });
     }
 
-    /// Open the page of this URN; the downloader is asked for it if needed.
+    /// Open the page of this URN.
     pub fn go(self: &Rc<Self>, urn: &str) {
         let Some((work, passage)) = urn.rsplit_once(':') else { return };
-        let turn = self.turn.get() + 1;
-        self.turn.set(turn);
         self.popup.hide();
-        let found = self.store.db.query_row(
-            "SELECT id FROM pages WHERE work = ?1 AND kind = 'read' AND passage = ?2",
-            [work, passage],
-            |r| r.get::<_, i64>(0),
-        );
         reader::show_passages(self, work, passage);
-        let Ok(id) = found else {
-            self.reader.say("Not in the library yet", "The list of texts is still being downloaded, or this passage has moved.");
-            return;
-        };
-        if self.show(id, urn) {
-            return;
-        }
-        let _ = self.store.want(id);
-        self.reader.wait();
-        let (ui, urn) = (self.clone(), urn.to_string());
-        glib::timeout_add_local(Duration::from_millis(400), move || {
-            if ui.turn.get() != turn || ui.show(id, &urn) {
-                glib::ControlFlow::Break
-            } else {
-                glib::ControlFlow::Continue
+        let found = self.texts.borrow().page(work, passage);
+        match found {
+            Ok(Some(page)) => self.show(page, urn),
+            Ok(None) if matches!(*self.texts.borrow(), Library::Empty) => {
+                let more = format!("The Greek and Latin classics with their English translations, to read offline: {}.", texts::SIZE);
+                self.reader.offer("Your library is empty", &more, &texts::welcome(self));
             }
-        });
+            Ok(None) => self.reader.say("Not in the library", "This passage is not in the texts on this computer. Choose a work in the library."),
+            Err(e) => self.reader.say("This page could not be read", &e),
+        }
     }
 
-    fn show(self: &Rc<Self>, id: i64, urn: &str) -> bool {
-        let Ok(Some(html)) = self.store.html(id) else { return false };
-        let Some(page) = Page::parse(&html) else {
-            self.reader.say("This page could not be read", urn);
-            return true;
-        };
+    fn show(self: &Rc<Self>, page: Page, urn: &str) {
         annotate::finish(self);
         let page = Rc::new(page);
         self.page.replace(Some(page.clone()));
@@ -359,7 +336,6 @@ impl Ui {
         self.window.set_title(Some(&format!("{}, {} — Diptych", page.author, page.title)));
         self.settings.borrow_mut().last = urn.into();
         self.settings.borrow().save();
-        true
     }
 
     fn turn_page(self: &Rc<Self>, by: i32) {

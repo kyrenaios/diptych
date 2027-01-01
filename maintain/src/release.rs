@@ -4,6 +4,7 @@
 //! It holds the extracted texts, not the pages. Each passage is read back and
 //! compared with its page before the file is given its name.
 
+use diptych_core::fetch::{self, Release};
 use diptych_core::page::{Author, Page};
 use diptych_core::texts::{self, FORMAT, KIND, SCHEMA, Texts};
 use diptych_core::{html, store};
@@ -11,7 +12,7 @@ use rusqlite::{Connection, OpenFlags, params};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use zstd::bulk::Compressor;
 
@@ -225,6 +226,15 @@ fn run(pages: &Path, folder: &Path) -> Any<()> {
         return Err(format!("{wrong} passages do not read back").into());
     }
     std::fs::rename(&part, &to)?;
+    let name = to.file_name().and_then(|n| n.to_str()).ok_or("no name")?;
+    let release = Release {
+        format: FORMAT,
+        made: date.clone(),
+        url: format!("{}/download/{date}/{name}", fetch::RELEASES),
+        size: std::fs::metadata(&to)?.len(),
+        sha256: fetch::sum(&to, &AtomicBool::new(false)).map_err(|e| e.to_string())?,
+    };
+    std::fs::write(folder.join("texts.json"), release.to_json())?;
     let kept: usize = works.iter().flat_map(|w| &w.passages).map(|p| p.kept.len()).sum();
     println!(
         "{}: {:.1} MB, from {:.1} MB of text; {} passages in {} blocks, {} works, {} authors; {missing} works on the shelves have no English text",

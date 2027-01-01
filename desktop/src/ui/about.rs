@@ -31,6 +31,7 @@ fn credits(accessed: &str) -> [(&'static str, String); 6] {
                  or CC BY-SA by Perseus’s terms\n\
                  Humanitext Project. {BY}\n\
                  <a href=\"https://opengreekandlatin.org/\">Open Greek and Latin</a>. {BY_SA}\n\
+                 Digital Digesta. {BY}\n\
                  Institut für neutestamentliche Textforschung. {BY_SA}\n\n\
                  The Source tab names the edition, the source and the licence of each work. \
                  The wording is unchanged; the layout is Diptych’s own."
@@ -82,16 +83,11 @@ fn credits(accessed: &str) -> [(&'static str, String); 6] {
 
 /// From the first to the last day a page was downloaded.
 fn accessed(ui: &Ui) -> String {
-    ui.store
-        .db
-        .query_row(
-            "SELECT date(min(fetched_at), 'unixepoch', 'localtime'), date(max(fetched_at), 'unixepoch', 'localtime')
-             FROM pages WHERE status = 1 AND fetched_at > 0",
-            [],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        )
+    ui.texts
+        .borrow()
+        .accessed()
         .map(|(first, last)| if first == last { first } else { format!("{first} to {last}") })
-        .unwrap_or_else(|_| "on the dates given in the Source tab".into())
+        .unwrap_or_else(|| "on the dates given in the Source tab".into())
 }
 
 pub fn show(ui: &Rc<Ui>) {

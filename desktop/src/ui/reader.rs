@@ -94,16 +94,9 @@ impl Reader {
                 Some(gtk::gdk::Rectangle::new(x, 0, grip::WIDTH, over.height()))
             }
         });
-        let spinner = adw::Spinner::builder().width_request(36).height_request(36).build();
-        let waiting = adw::StatusPage::builder()
-            .title("Fetching this passage")
-            .description("It goes to the front of the download.")
-            .child(&spinner)
-            .build();
         let status = adw::StatusPage::new();
         let stack = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).build();
         stack.add_named(&scroll, Some("text"));
-        stack.add_named(&waiting, Some("wait"));
         stack.add_named(&status, Some("say"));
 
         let passages = gtk::DropDown::builder()
@@ -177,14 +170,17 @@ impl Reader {
         self.scroll.grab_focus();
     }
 
-    pub fn wait(&self) {
-        self.stack.set_visible_child_name("wait");
-    }
-
     pub fn say(&self, title: &str, more: &str) {
         self.status.set_title(title);
         self.status.set_description(Some(&escape(more)));
+        self.status.set_child(gtk::Widget::NONE);
         self.stack.set_visible_child_name("say");
+    }
+
+    /// The same, with something to do about it.
+    pub fn offer(&self, title: &str, more: &str, child: &impl IsA<gtk::Widget>) {
+        self.say(title, more);
+        self.status.set_child(Some(child));
     }
 
     /// Light up the lines chosen by their numbers.
@@ -276,13 +272,8 @@ pub fn connect(ui: &Rc<Ui>) {
 pub fn show_passages(ui: &Rc<Ui>, work: &str, passage: &str) {
     let reader = &ui.reader;
     reader.filling.set(true);
-    if reader.listed.borrow().0 != work {
-        let list: Vec<String> = ui
-            .store
-            .db
-            .prepare_cached("SELECT passage FROM pages WHERE work = ?1 AND kind = 'read' ORDER BY id")
-            .and_then(|mut q| q.query_map([work], |r| r.get(0))?.collect())
-            .unwrap_or_default();
+    if reader.listed.borrow().0 != work || reader.listed.borrow().1.is_empty() {
+        let list = ui.texts.borrow().passages(work);
         let names: Vec<&str> = list.iter().map(String::as_str).collect();
         reader.passages.set_model(Some(&gtk::StringList::new(&names)));
         reader.listed.replace((work.into(), list));

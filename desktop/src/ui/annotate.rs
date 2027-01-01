@@ -21,7 +21,11 @@ pub struct Desk {
 impl Ui {
     /// Say what went wrong with the reader's own file: nothing is lost unsaid.
     pub fn trouble(&self, what: &str, e: impl std::fmt::Display) {
-        let dialog = adw::AlertDialog::new(Some(what), Some(&e.to_string()));
+        self.tell(what, &e.to_string());
+    }
+
+    pub fn tell(&self, what: &str, more: &str) {
+        let dialog = adw::AlertDialog::new(Some(what), Some(more));
         dialog.add_response("close", "Close");
         dialog.present(Some(&self.window));
     }
@@ -144,12 +148,7 @@ pub fn finish(ui: &Rc<Ui>) {
 pub fn refresh(ui: &Rc<Ui>) {
     let Some(page) = ui.page.borrow().clone() else { return };
     let work = notes::address(&page).0.to_string();
-    let exists = |passage: &str| {
-        ui.store
-            .db
-            .query_row("SELECT 1 FROM pages WHERE work = ?1 AND kind = 'read' AND passage = ?2", [work.as_str(), passage], |_| Ok(()))
-            .is_ok()
-    };
+    let exists = |passage: &str| ui.texts.borrow().has(&work, passage);
     match ui.notes.on(&page, exists) {
         Ok(here) => drop(ui.desk.here.replace(here)),
         Err(e) => {

@@ -38,7 +38,7 @@ class Reading(
 
 data class Recent(val work: String, val name: String, val author: String, val title: String)
 
-enum class Screen { Shelves, Work, Face, AddFace, Files, Help, Connect }
+enum class Screen { Shelves, Work, Face, AddFace, Files, Help, Connect, About, Licences }
 
 /** All that the app holds, for as long as it runs: the screens only show it. */
 class Desk(val context: Context) {

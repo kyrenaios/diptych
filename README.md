@@ -86,6 +86,21 @@ That is the file to back up: everything else can be downloaded again.
 | Ctrl+Comma | Settings |
 | F1 | About, with the credits |
 
+## Android
+
+`android/` holds an app for Android 9 and later, over the same core. To build
+it you need the Android SDK and NDK, a JDK, and the Rust targets
+`aarch64-linux-android` and `x86_64-linux-android`. With `ANDROID_HOME` and
+`ANDROID_NDK_ROOT` set:
+
+```
+android/native.sh
+cd android && gradle assembleDebug
+```
+
+`gradle testDebugUnitTest` runs its tests without a phone. After changing
+dependencies, run `licenses/collect.py`.
+
 ## Licence and credits
 
 Diptych's own code is under the [MIT licence](LICENSE). What it downloads is

@@ -81,7 +81,12 @@ fun ShelvesScreen(desk: Desk) {
                     if (open == id) items(a.works) { WorkRow(desk, it) }
                 }
             }
-            group("Favourites", authors.filter { it.key in favourites })
+            val works = authors.flatMap { a -> a.works.filter { it.id in favourites }.map { a to it } }
+            if (works.isNotEmpty()) {
+                item { Label("Favourite works") }
+                items(works) { (a, w) -> WorkRow(desk, w, a.name) }
+            }
+            group("Favourite authors", authors.filter { it.key in favourites })
             if (shelves?.whole == false) item {
                 Card({ desk.screens.add(Screen.Files) }, Modifier.fillMaxWidth().padding(16.dp)) {
                     Column(Modifier.padding(16.dp)) {
@@ -91,6 +96,7 @@ fun ShelvesScreen(desk: Desk) {
                 }
             }
             group(if (shelves?.whole == false) "Comes with the app" else "All authors", authors)
+            item { ListItem({ Text("About Diptych") }, Modifier.padding(top = 16.dp).clickable { desk.screens.add(Screen.About) }, supportingContent = { Text("Credits and licences") }) }
         }
     }
 }
@@ -106,16 +112,19 @@ private fun AuthorRow(author: Author, favourite: Boolean, onStar: () -> Unit, on
         val works = if (author.works.size == 1) author.works[0].title else "${author.works.size} works"
         Text("${if (author.greek) "Greek" else "Latin"} · $works", maxLines = 1, overflow = TextOverflow.Ellipsis)
     },
-    trailingContent = {
-        IconButton(onStar) { Icon(if (favourite) Icons.starred else Icons.star, if (favourite) "Not a favourite" else "Favourite", tint = MaterialTheme.colorScheme.primary) }
-    },
+    trailingContent = { Star(favourite, onStar) },
 )
 
 @Composable
-private fun WorkRow(desk: Desk, work: Work) = ListItem(
+private fun Star(favourite: Boolean, onStar: () -> Unit) = IconButton(onStar) {
+    Icon(if (favourite) Icons.starred else Icons.star, if (favourite) "Not a favourite" else "Favourite", tint = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun WorkRow(desk: Desk, work: Work, about: String = work.summary) = ListItem(
     { Text(work.title) },
     Modifier.clickable { desk.listed = work; desk.screens.add(Screen.Work) }.padding(start = 16.dp),
-    supportingContent = if (work.summary.isEmpty()) null else ({ Text(work.summary, maxLines = 2, overflow = TextOverflow.Ellipsis) }),
+    supportingContent = if (about.isEmpty()) null else ({ Text(about, maxLines = 2, overflow = TextOverflow.Ellipsis) }),
 )
 
 /** The passages of a work. */
@@ -125,7 +134,7 @@ fun WorkScreen(desk: Desk) {
     val names by produceState(emptyList<String>(), work) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { desk.shelves!!.library.passages(work.id) }.getOrDefault(emptyList()) }
     }
-    Scaffold(topBar = { Bar(work.title, desk) }) { inside ->
+    Scaffold(topBar = { Bar(work.title, desk) { Star(work.id in desk.favourites()) { desk.favour(work.id) } } }) { inside ->
         LazyColumn(Modifier.padding(inside).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

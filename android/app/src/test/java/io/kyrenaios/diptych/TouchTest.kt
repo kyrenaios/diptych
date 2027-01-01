@@ -171,12 +171,13 @@ class TouchTest {
         touch { swipe(Offset(400f, 1200f), Offset(400f, 300f), 900) }
         val place = top("original")
         val before = heights("original")
+        val head = side("original").fetchSemanticsNode().positionInRoot.y
         shoot("before-flip")
         touch { swipe(Offset(650f, 700f), Offset(150f, 710f), 300) }
         assertTrue(flipped())
         shoot("flipped")
         val after = heights("translation")
-        val anchor = before.entries.last { it.value <= 700f - side("original").fetchSemanticsNode().positionInRoot.y }.key
+        val anchor = before.entries.last { it.value <= 700f - head }.key
         val moved = before.keys.intersect(after.keys).associateWith { after[it]!! - before[it]!! }
         println("MOVED line $anchor at the finger; $moved; page ${side("translation").fetchSemanticsNode().size.height}")
         assertEquals(0f, moved[anchor]!!, 12f)

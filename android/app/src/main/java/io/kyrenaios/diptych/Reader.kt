@@ -1,5 +1,7 @@
 package io.kyrenaios.diptych
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -64,40 +66,58 @@ fun ReaderScreen(desk: Desk) {
 
     BackHandler(chosen != null || (settings.flips && turned)) { if (chosen != null) chosen = null else turned = false }
 
+    BoxWithConstraints {
+    // Wide: what is a sheet on a phone stands beside the page. Broad or low: one bar for all
+    val wide = maxWidth >= 840.dp && maxHeight >= 480.dp
+    val oneBar = maxWidth >= 600.dp
+    BackHandler(wide && sheet != null && sheet != Sheet.Write) { sheet = null }
+
+    val passages = @Composable { modifier: Modifier ->
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ desk.turn(-1) }, enabled = reading.at > 0) { Icon(Icons.left, "Previous passage") }
+            TextButton({ sheet = Sheet.Passages }, Modifier.weight(1f, false)) {
+                Text(shownName(reading.name), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+                Icon(Icons.down, "Choose a passage", Modifier.padding(start = 4.dp).size(18.dp), MaterialTheme.colorScheme.onSurface)
+            }
+            IconButton({ desk.turn(1) }, enabled = reading.at in 0 until reading.names.lastIndex) { Icon(Icons.right, "Next passage") }
+        }
+    }
+    val companions = @Composable {
+        if (settings.flips) FilledTonalIconButton({ chosen = null; turned = !turned }) {
+            Icon(Icons.flip, if (turned) "Show the original" else "Show the translation")
+        }
+        // In the pane these close it again
+        fun open(which: Int) { if (wide && sheet == Sheet.Companion && tab == which) sheet = null else { tab = which; sheet = Sheet.Companion } }
+        IconButton({ open(1) }) { Icon(Icons.notes, "Notes") }
+        IconButton({ open(0) }, Modifier.padding(end = if (oneBar) 0.dp else 8.dp)) { Icon(Icons.ask, "Ask") }
+    }
+
+    CompositionLocalProvider(LocalPane provides wide) {
+    Row {
     Scaffold(
+        Modifier.weight(1f),
         topBar = {
             TopAppBar(
-                title = {},
+                title = { if (oneBar) passages(Modifier) },
                 navigationIcon = { IconButton({ desk.screens.add(Screen.Shelves) }) { Icon(Icons.books, "Library") } },
                 actions = {
-                    TextButton({ sheet = Sheet.Appearance }) { Text("Aa", fontFamily = look.latin, fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurface) }
+                    if (oneBar) companions()
+                    TextButton({ sheet = if (wide && sheet == Sheet.Appearance) null else Sheet.Appearance }) {
+                        Text("Aa", Modifier.semantics { contentDescription = "Appearance" }, fontFamily = look.latin, fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
                 },
             )
         },
         bottomBar = {
             val c = chosen
             Column {
-            Incoming(desk)
-            if (c != null && word == null) ChoiceBar(
-                onUnderline = { desk.addNote(c, ""); chosen = null },
-                onNote = { sheet = Sheet.Write },
-                onAsk = { reading.talk.draft = "About “${c.text.replace('\n', ' ')}” (${c.place}): "; chosen = null; tab = 0; sheet = Sheet.Companion },
-                onClear = { chosen = null },
-            ) else BottomAppBar {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ desk.turn(-1) }, enabled = reading.at > 0) { Icon(Icons.left, "Previous passage") }
-                TextButton({ sheet = Sheet.Passages }, Modifier.weight(1f, false)) {
-                    Text(shownName(reading.name), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-                    Icon(Icons.down, "Choose a passage", Modifier.padding(start = 4.dp).size(18.dp), MaterialTheme.colorScheme.onSurface)
-                }
-                IconButton({ desk.turn(1) }, enabled = reading.at in 0 until reading.names.lastIndex) { Icon(Icons.right, "Next passage") }
-                }
-                if (settings.flips) FilledTonalIconButton({ chosen = null; turned = !turned }) {
-                    Icon(Icons.flip, if (turned) "Show the original" else "Show the translation")
-                }
-                IconButton({ tab = 1; sheet = Sheet.Companion }) { Icon(Icons.notes, "Notes") }
-                IconButton({ tab = 0; sheet = Sheet.Companion }, Modifier.padding(end = 8.dp)) { Icon(Icons.ask, "Ask") }
-            }
+                Incoming(desk)
+                if (c != null && word == null) ChoiceBar(
+                    onUnderline = { desk.addNote(c, ""); chosen = null },
+                    onNote = { sheet = Sheet.Write },
+                    onAsk = { reading.talk.draft = "About “${c.text.replace('\n', ' ')}” (${c.place}): "; chosen = null; tab = 0; sheet = Sheet.Companion },
+                    onClear = { chosen = null },
+                ) else if (!oneBar) BottomAppBar { passages(Modifier.weight(1f)); companions() }
             }
         },
     ) { inside ->
@@ -112,12 +132,30 @@ fun ReaderScreen(desk: Desk) {
     }
 
     if (word != null) WordSheet(desk, reading, word, look, onNote = { held = true; sheet = Sheet.Write }, onAsk = { explain(word) }, onClose = { chosen = null })
-    when (sheet) {
+    else when (sheet) {
         Sheet.Appearance -> AppearanceSheet(desk) { sheet = null }
         Sheet.Passages -> PassageSheet(desk, reading) { sheet = null }
-        Sheet.Companion -> CompanionSheet(desk, reading, look, tab, { tab = it }, { reading.jump = it; turned = false; sheet = null }) { sheet = null }
+        Sheet.Companion -> CompanionSheet(desk, reading, look, tab, { tab = it }, { reading.jump = it; turned = false; if (!wide) sheet = null }) { sheet = null }
         Sheet.Write -> WriteSheet(chosen, look, "", { sheet = null }) { desk.addNote(chosen, it); chosen = null; sheet = null }
         null -> {}
+    }
+    }
+    }
+    }
+}
+
+/** Whether there is room for a pane beside the page. */
+private val LocalPane = staticCompositionLocalOf { false }
+
+/** A sheet from below, or on a wide screen a pane at the side. */
+@Composable
+private fun Drawer(onClose: () -> Unit, scrim: Color = BottomSheetDefaults.ScrimColor, whole: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    if (!LocalPane.current) return ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(whole), scrimColor = scrim, content = content)
+    Surface(Modifier.width(400.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))) {
+            IconButton(onClose, Modifier.align(Alignment.End).padding(end = 8.dp)) { Icon(Icons.close, "Close") }
+            content()
+        }
     }
 }
 
@@ -159,12 +197,17 @@ private fun WordSheet(desk: Desk, reading: Reading, word: Choice, look: Look, on
     }
     var open by remember(word.text) { mutableStateOf<Long?>(null) }
     LaunchedEffect(found) { open = found?.lemmas?.firstOrNull()?.entry }
-    ModalBottomSheet(onClose, scrimColor = Color.Transparent) {
-        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 460.dp)) {
+    Drawer(onClose, Color.Transparent) {
+        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().then(if (LocalPane.current) Modifier else Modifier.heightIn(max = 460.dp))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(word.text, Modifier.weight(1f), fontFamily = look.original, fontSize = 30.sp)
                 IconButton({ desk.addNote(word, ""); onClose() }) { Icon(Icons.underline, "Underline") }
                 IconButton(onNote) { Icon(Icons.note, "Write a note") }
+            }
+            // What the reader wrote about it
+            val row = word.fromRow
+            for (e in reading.entries.filter { e -> e.body.isNotEmpty() && e.marks.any { it.side == word.side && it.row == row && it.start < word.to && it.end > word.from } }) {
+                Text(e.body, Modifier.padding(bottom = 10.dp), fontFamily = look.latin, fontSize = 17.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
             }
             FilledTonalButton(onAsk, Modifier.fillMaxWidth()) { Icon(Icons.ask, null, Modifier.size(20.dp)); Text("Explain here", Modifier.padding(start = 8.dp)) }
             val lemmas = found?.lemmas
@@ -213,7 +256,7 @@ private fun EntryText(lexicon: Lexicon, isGreek: Boolean, entry: Long, greek: an
 }
 
 @Composable
-private fun AppearanceSheet(desk: Desk, onClose: () -> Unit) = ModalBottomSheet(onClose, scrimColor = Color.Transparent) {
+private fun AppearanceSheet(desk: Desk, onClose: () -> Unit) = Drawer(onClose, Color.Transparent) {
     val s = desk.settings
     Column(Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
@@ -248,7 +291,7 @@ private fun Measure(name: String, value: Float, range: ClosedFloatingPointRange<
 
 /** The passages of the work, and a field for a reference. */
 @Composable
-private fun PassageSheet(desk: Desk, reading: Reading, onClose: () -> Unit) = ModalBottomSheet(onClose) {
+private fun PassageSheet(desk: Desk, reading: Reading, onClose: () -> Unit) = Drawer(onClose) {
     val scope = rememberCoroutineScope()
     var wanted by remember { mutableStateOf("") }
     var missing by remember { mutableStateOf(false) }
@@ -277,7 +320,7 @@ private fun PassageSheet(desk: Desk, reading: Reading, onClose: () -> Unit) = Mo
 @Composable
 private fun CompanionSheet(
     desk: Desk, reading: Reading, look: Look, tab: Int, onTab: (Int) -> Unit, onPlace: (Int) -> Unit, onClose: () -> Unit,
-) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(tab == 0)) {
+) = Drawer(onClose, whole = tab == 0) {
     var writing by remember { mutableStateOf<Entry?>(null) }
     var fresh by remember { mutableStateOf(false) }
     val remarks = remember(reading) { reading.passage.remarks() }
@@ -292,7 +335,8 @@ private fun CompanionSheet(
         item { FilledTonalButton({ fresh = true }) { Text("Write about the passage") } }
         if (reading.entries.isNotEmpty()) item { Text("Yours", color = quiet) }
         items(reading.entries, { it.id }) { e ->
-            Card(Modifier.fillMaxWidth()) {
+            val first = e.marks.firstOrNull()
+            Card(Modifier.fillMaxWidth().clickable(first != null, "Show in the text") { first?.let { onPlace(it.row.toInt()) } }) {
                 Row(Modifier.padding(start = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (e.place.isEmpty()) "The passage" else e.place, Modifier.weight(1f), MaterialTheme.colorScheme.secondary)
                     IconButton({ writing = e }) { Icon(Icons.note, "Edit", Modifier.size(20.dp)) }

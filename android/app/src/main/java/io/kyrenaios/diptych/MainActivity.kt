@@ -93,6 +93,8 @@ fun Whole(desk: Desk) {
                 Screen.Files -> FilesScreen(desk)
                 Screen.Help -> HelpScreen(desk)
                 Screen.Connect -> ConnectScreen(desk)
+                Screen.About -> AboutScreen(desk)
+                Screen.Licences -> LicencesScreen(desk)
             }
             SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
         }

@@ -73,6 +73,7 @@ fun AskTab(desk: Desk, reading: Reading, look: Look, onPlace: (Int) -> Unit, onC
                 }
             }
             talk.trouble?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (talk.exchanges.isNotEmpty() && talk.pending == null) TextButton({ talk.exchanges.clear(); talk.trouble = null }) { Text("Start over") }
         }
         if (!ready) {
             Column(Modifier.padding(20.dp)) {

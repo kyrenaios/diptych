@@ -40,7 +40,7 @@ class Settings(private val kept: SharedPreferences) {
     /** The line at the top of the last, and how far it is scrolled. */
     var row by int("row", 0)
     var offset by int("offset", 0)
-    /** The keys of the favourite authors, one to a line. */
+    /** The keys of the favourite authors and works, one to a line. */
     var favourites by text("favourites", "")
 
     private fun bool(key: String, first: Boolean) = Kept(kept.getBoolean(key, first)) { putBoolean(key, it) }

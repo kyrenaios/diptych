@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- desktop/data/diptych.svg in one colour, within the circle that every launcher shows -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.5" android:scaleY="0.5" android:translateX="22" android:translateY="21.5">
+        <path android:pathData="M18,22h38a6,6 0,0 1,6 6v74a6,6 0,0 1,-6 6h-38a6,6 0,0 1,-6 -6v-74a6,6 0,0 1,6 -6z" android:strokeColor="#fff" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M72,22h38a6,6 0,0 1,6 6v74a6,6 0,0 1,-6 6h-38a6,6 0,0 1,-6 -6v-74a6,6 0,0 1,6 -6z" android:strokeColor="#fff" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M25,66L36.5,36L48,66M29.5,56H43.5" android:strokeColor="#fff" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M24,82H49M24,92H45" android:strokeColor="#fff" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M79,42H104M79,54H99M79,66H103M79,78H97M79,90H103" android:strokeColor="#fff" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

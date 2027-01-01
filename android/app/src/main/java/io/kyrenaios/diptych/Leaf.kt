@@ -25,6 +25,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -91,7 +96,8 @@ private class Page(val list: LazyListState) {
             if (here.y < 0 || here.y >= layout.size.height || layout.layoutInput.text.isEmpty()) continue
             val row = layout.getLineForVerticalPosition(here.y)
             val slack = 12 * layout.layoutInput.density.density
-            if (here.x < layout.getLineLeft(row) - slack || here.x > layout.getLineRight(row) + slack) return null
+            // Beside it may be the other side of the line
+            if (here.x < layout.getLineLeft(row) - slack || here.x > layout.getLineRight(row) + slack) continue
             return spot.side to Letter(spot.row, letter(layout, here))
         }
         return null
@@ -206,7 +212,7 @@ fun Leaf(
     }
     val accent = MaterialTheme.colorScheme.primary
 
-    Box(
+    BoxWithConstraints(
         modifier
             .onGloballyPositioned { page = it }
             .drawWithContent {
@@ -347,13 +353,16 @@ fun Leaf(
                 }
             },
     ) {
-        if (flips) Side(front, null, reading, look, Shows.Original, marks, chosen.takeIf { !showsBack },
+        // With room enough, the translation beside the original
+        val columns = !flips && maxWidth >= 680.dp
+        val margin = ((maxWidth - if (columns) 1160.dp else 680.dp) / 2).coerceAtLeast(0.dp)
+        if (flips) Side(front, null, reading, look, Shows.Original, false, margin, !showsBack, choose, marks, chosen.takeIf { !showsBack },
             Modifier.zIndex(if (showsBack) 0f else 1f).graphicsLayer {
                 rotationY = -angle.value
                 cameraDistance = 16f
                 alpha = if (angle.value > 90f) 0f else 1f
             })
-        Side(back, front.takeIf { flips }, reading, look, if (flips) Shows.Translation else Shows.Both, marks, chosen.takeIf { showsBack },
+        Side(back, front.takeIf { flips }, reading, look, if (flips) Shows.Translation else Shows.Both, columns, margin, showsBack, choose, marks, chosen.takeIf { showsBack },
             Modifier.zIndex(if (showsBack) 1f else 0f).graphicsLayer {
                 rotationY = if (flips) 180f - angle.value else 0f
                 cameraDistance = 16f
@@ -376,6 +385,12 @@ private fun Side(
     reading: Reading,
     look: Look,
     shows: Shows,
+    /** The two sides next to each other, not one under the other. */
+    columns: Boolean,
+    margin: Dp,
+    /** Whether it is the face that is seen. */
+    up: Boolean,
+    choose: (Choice?, Boolean) -> Unit,
     marks: List<Stretch>,
     chosen: Choice?,
     modifier: Modifier,
@@ -389,6 +404,8 @@ private fun Side(
         textIndent = TextIndent(0.sp, if (reading.passage.verse()) 20.sp else 0.sp),
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
         localeList = LocaleList(if (look.greek) "el-polyton" else "la"),
+        // For Latin some fonts, EB Garamond among them, draw every u as a v
+        fontFeatureSettings = if (look.greek) null else "'locl' 0",
     )
     val translation = TextStyle(
         fontFamily = look.latin,
@@ -398,9 +415,11 @@ private fun Side(
         localeList = LocaleList("en"),
     )
     LazyColumn(
-        modifier.fillMaxSize().semantics { testTagsAsResourceId = true; testTag = shows.tag },
+        modifier.fillMaxSize()
+            // The other face is there, but not for a screen reader
+            .then(if (up) Modifier.semantics { testTagsAsResourceId = true; testTag = shows.tag } else Modifier.clearAndSetSemantics { }),
         state = face.list,
-        contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(margin, 8.dp, margin, 120.dp),
     ) {
         item { Heading(reading, look) }
         itemsIndexed(reading.lines) { i, line ->
@@ -414,7 +433,7 @@ private fun Side(
             ) {
                 Text(
                     if (line.always || here) line.number else if (line.number.any { it.isDigit() }) "·" else "",
-                    Modifier.width(48.dp).padding(end = 10.dp).alignByBaseline(),
+                    Modifier.width(48.dp).padding(end = 10.dp).alignByBaseline().then(if (line.always || here) Modifier else Modifier.clearAndSetSemantics { }),
                     color = colours.secondary,
                     fontFamily = look.latin,
                     fontSize = if (line.number.length > 5) 12.sp else 15.sp,
@@ -422,9 +441,13 @@ private fun Side(
                     maxLines = 1,
                     softWrap = false,
                 )
-                Column(Modifier.weight(1f).padding(start = if (line.indent) 16.dp else 0.dp).alignByBaseline()) {
-                    if (shows != Shows.Translation) Words(face, Spot(i, Side.SOURCE), line.source, original, marks, chosen)
-                    if (shows != Shows.Original) Words(face, Spot(i, Side.TRANSLATION), line.translation, translation, marks, chosen)
+                val indent = if (line.indent) 16.dp else 0.dp
+                if (columns) {
+                    Box(Modifier.weight(1f).padding(start = indent, end = 28.dp).alignByBaseline()) { Words(face, Spot(i, Side.SOURCE), line.source, original, marks, chosen, reading, choose) }
+                    Box(Modifier.weight(1f).padding(start = indent).alignByBaseline()) { Words(face, Spot(i, Side.TRANSLATION), line.translation, translation, marks, chosen, reading, choose) }
+                } else Column(Modifier.weight(1f).padding(start = indent).alignByBaseline()) {
+                    if (shows != Shows.Translation) Words(face, Spot(i, Side.SOURCE), line.source, original, marks, chosen, reading, choose)
+                    if (shows != Shows.Original) Words(face, Spot(i, Side.TRANSLATION), line.translation, translation, marks, chosen, reading, choose)
                 }
             }
         }
@@ -457,6 +480,8 @@ private fun Heading(reading: Reading, look: Look) {
     }
 }
 
+private val WORD = Regex("[\\p{L}\\p{M}]+")
+
 /** The part of a line that is between two places. */
 private fun part(w: Choice, row: Int, length: Int): IntRange? {
     val rows = w.fromRow.toInt()..w.toRow.toInt()
@@ -465,7 +490,23 @@ private fun part(w: Choice, row: Int, length: Int): IntRange? {
 }
 
 @Composable
-private fun Words(face: Page, spot: Spot, line: Shown, style: TextStyle, marks: List<Stretch>, chosen: Choice?) {
+private fun Words(
+    face: Page, spot: Spot, line: Shown, style: TextStyle, marks: List<Stretch>, chosen: Choice?, reading: Reading, choose: (Choice?, Boolean) -> Unit,
+) {
+    // What a finger does, for those who use a screen reader
+    val actions = remember(line, spot) {
+        fun take(from: Int, last: Int, held: Boolean): Boolean {
+            val row = spot.row.toUInt()
+            choose(reading.passage.choose(spot.side, row, from.toUInt(), row, last.toUInt()) ?: return false, held)
+            return true
+        }
+        if (line.text.isEmpty()) emptyList() else buildList {
+            add(CustomAccessibilityAction("Choose this line") { take(0, line.text.length - 1, true) })
+            if (spot.side == Side.SOURCE) for (m in WORD.findAll(line.text)) {
+                add(CustomAccessibilityAction("Look up ${m.value}") { take(m.range.first, m.range.first, false) })
+            }
+        }
+    }
     val placed = remember(face, spot) { Placed() }
     DisposableEffect(face, spot) {
         face.placed[spot] = placed
@@ -490,7 +531,7 @@ private fun Words(face: Page, spot: Spot, line: Shown, style: TextStyle, marks: 
     }
     Text(
         shown,
-        Modifier.onGloballyPositioned { placed.at = it; if (words != null) face.moved++ },
+        Modifier.semantics { customActions = actions }.onGloballyPositioned { placed.at = it; if (words != null) face.moved++ },
         style = style,
         onTextLayout = { placed.layout = it; if (words != null) face.moved++ },
     )

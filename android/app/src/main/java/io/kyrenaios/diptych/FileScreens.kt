@@ -4,6 +4,8 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -61,9 +63,11 @@ fun WelcomeScreen(desk: Desk) {
     val look = look(desk, true)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("μῆνιν ἄειδε", Modifier.padding(top = 56.dp), fontFamily = look.original, fontSize = 40.sp, lineHeight = 52.sp)
+            Image(painterResource(R.drawable.ic_leaves), null, Modifier.padding(top = 8.dp).size(168.dp))
+            Text("μῆνιν ἄειδε", Modifier, fontFamily = look.original, fontSize = 40.sp, lineHeight = 52.sp)
             Text("Sing the anger", fontFamily = look.latin, fontSize = 24.sp, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Get the library", Modifier.padding(top = 40.dp), style = MaterialTheme.typography.headlineSmall)
+            Ornament(Modifier.padding(top = 18.dp))
+            Text("Get the library", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineSmall)
             Text(
                 "The Greek and Latin classics, each with its translation, to read without a connection. Homer is here already.",
                 Modifier.padding(vertical = 12.dp), textAlign = TextAlign.Center,
@@ -189,7 +193,7 @@ private fun LoadRow(load: Load, onStart: () -> Unit, onRemove: () -> Unit) {
 fun Incoming(desk: Desk) {
     val load = desk.loads.firstOrNull { it.stage is Stage.Running } ?: desk.loads.firstOrNull { it.stage.busy } ?: return
     val stage = load.stage
-    Surface({ desk.screens.add(Screen.Files) }, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface({ desk.screens.add(Screen.Files) }, Modifier.widthIn(max = 560.dp).padding(bottom = 8.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row {
                 Text(load.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

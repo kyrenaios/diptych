@@ -1,9 +1,23 @@
 package io.kyrenaios.diptych
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -28,14 +42,15 @@ fun search(authors: List<Author>, wanted: String): List<Pair<Author, List<Work>>
 @Composable
 fun ShelvesScreen(desk: Desk) {
     val shelves = desk.shelves
-    var wanted by remember { mutableStateOf("") }
-    var language by remember { mutableIntStateOf(0) }
-    var open by remember { mutableStateOf<String?>(null) }
+    var wanted by rememberSaveable { mutableStateOf("") }
+    var language by rememberSaveable { mutableIntStateOf(0) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
     val authors = remember(shelves, language) {
         shelves?.authors.orEmpty().filter { language == 0 || it.greek == (language == 1) }
     }
     val found = remember(authors, wanted) { if (wanted.isBlank()) null else search(authors, wanted) }
     val favourites = desk.favourites()
+    val face = desk.faces.of(desk.settings.titleFace, Role.Title).family
 
     Scaffold(topBar = { Bar("Library", desk) { IconButton({ desk.screens.add(Screen.Files) }) { Icon(Icons.download, "Texts on this phone") } } }) { inside ->
         LazyColumn(Modifier.padding(inside).fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -64,11 +79,12 @@ fun ShelvesScreen(desk: Desk) {
             val recent = desk.recent()
             if (recent.isNotEmpty()) {
                 item { Label("Continue reading") }
-                items(recent.take(4)) { r ->
-                    ListItem(
-                        { Text(r.title) }, Modifier.clickable { if (r.work == desk.reading?.work) desk.screens.clear() else desk.openFrom(r.work, r.name) },
-                        supportingContent = { Text("${r.author} · ${shownName(r.name)}") },
-                    )
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(recent.take(8)) { i, r ->
+                            Cover(r, face, i == 0) { if (r.work == desk.reading?.work) desk.screens.clear() else desk.openFrom(r.work, r.name) }
+                        }
+                    }
                 }
             }
             fun group(title: String, all: List<Author>) {
@@ -77,8 +93,8 @@ fun ShelvesScreen(desk: Desk) {
                 for (a in all) {
                     // An author may be in both groups
                     val id = "$title ${a.key}"
-                    item(id) { AuthorRow(a, a.key in favourites, { desk.favour(a.key) }) { open = if (open == id) null else id } }
-                    if (open == id) items(a.works) { WorkRow(desk, it) }
+                    item(id) { AuthorRow(a, face, a.key in favourites, { desk.favour(a.key) }) { open = if (open == id) null else id } }
+                    if (open == id) items(a.works) { WorkRow(desk, it, under = true) }
                 }
             }
             val works = authors.flatMap { a -> a.works.filter { it.id in favourites }.map { a to it } }
@@ -102,12 +118,33 @@ fun ShelvesScreen(desk: Desk) {
 }
 
 @Composable
-private fun Label(text: String) = Text(text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+private fun Label(text: String) = Text(text, Modifier.padding(start = 16.dp, top = 22.dp, bottom = 8.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+
+/** A work that was read last, as if by its cover. */
+@Composable
+private fun Cover(r: Recent, face: FontFamily, last: Boolean, onOpen: () -> Unit) {
+    val colours = MaterialTheme.colorScheme
+    val ink = if (last) colours.onPrimaryContainer else colours.onSurface
+    Surface(onOpen, Modifier.size(208.dp, 148.dp), shape = MaterialTheme.shapes.extraLarge, color = if (last) colours.primaryContainer else colours.surfaceContainerHigh) {
+        Box {
+            Text(
+                r.title.first { it.isLetterOrDigit() }.uppercase(), Modifier.align(Alignment.BottomEnd).offset((-10).dp, 22.dp).clearAndSetSemantics { },
+                ink.copy(alpha = .1f), fontFamily = face, fontSize = 150.sp, lineHeight = 150.sp,
+            )
+            Column(Modifier.padding(18.dp).fillMaxSize()) {
+                Text(r.author, color = ink.copy(alpha = .75f), fontFamily = Serif, fontStyle = FontStyle.Italic, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(r.title, Modifier.weight(1f), ink, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(shownName(r.name), color = ink.copy(alpha = .75f), fontFamily = Serif, fontSize = 16.sp, maxLines = 1)
+            }
+        }
+    }
+}
 
 @Composable
-private fun AuthorRow(author: Author, favourite: Boolean, onStar: () -> Unit, onOpen: () -> Unit) = ListItem(
-    { Text(author.name) },
+private fun AuthorRow(author: Author, face: FontFamily, favourite: Boolean, onStar: () -> Unit, onOpen: () -> Unit) = ListItem(
+    { Text(author.name, style = MaterialTheme.typography.titleMedium) },
     Modifier.clickable(onClick = onOpen),
+    leadingContent = { Medallion(author.name, author.greek, face) },
     supportingContent = {
         val works = if (author.works.size == 1) author.works[0].title else "${author.works.size} works"
         Text("${if (author.greek) "Greek" else "Latin"} · $works", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -121,9 +158,9 @@ private fun Star(favourite: Boolean, onStar: () -> Unit) = IconButton(onStar) {
 }
 
 @Composable
-private fun WorkRow(desk: Desk, work: Work, about: String = work.summary) = ListItem(
-    { Text(work.title) },
-    Modifier.clickable { desk.listed = work; desk.screens.add(Screen.Work) }.padding(start = 16.dp),
+private fun WorkRow(desk: Desk, work: Work, about: String = work.summary, under: Boolean = false) = ListItem(
+    { Text(work.title, style = MaterialTheme.typography.titleSmall) },
+    Modifier.clickable { desk.listed = work; desk.screens.add(Screen.Work) }.padding(start = if (under) 60.dp else 0.dp),
     supportingContent = if (about.isEmpty()) null else ({ Text(about, maxLines = 2, overflow = TextOverflow.Ellipsis) }),
 )
 
@@ -134,15 +171,44 @@ fun WorkScreen(desk: Desk) {
     val names by produceState(emptyList<String>(), work) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { desk.shelves!!.library.passages(work.id) }.getOrDefault(emptyList()) }
     }
-    Scaffold(topBar = { Bar(work.title, desk) { Star(work.id in desk.favourites()) { desk.favour(work.id) } } }) { inside ->
-        LazyColumn(Modifier.padding(inside).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    if (work.summary.isNotEmpty()) Text(work.summary, style = MaterialTheme.typography.bodyMedium)
-                    Button({ desk.openFrom(work.id, null) }, Modifier.padding(top = 12.dp)) { Text("Read from the beginning") }
+    val author = desk.shelves?.authors?.firstOrNull { a -> a.works.any { it.id == work.id } }
+    val face = desk.faces.of(desk.settings.titleFace, Role.Title).family
+    Scaffold(topBar = { Bar("", desk) { Star(work.id in desk.favourites()) { desk.favour(work.id) } } }) { inside ->
+        LazyVerticalGrid(
+            GridCells.Adaptive(132.dp), Modifier.padding(inside).fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (author != null) Text(author.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Serif, fontStyle = FontStyle.Italic, fontSize = 21.sp)
+                    val size = when { work.title.length > 40 -> 23; work.title.length > 18 -> 28; else -> 36 }
+                    Text(
+                        work.title.uppercase(java.util.Locale.ROOT), Modifier.padding(top = 6.dp, bottom = 14.dp),
+                        fontFamily = face, fontSize = size.sp, lineHeight = (size * 1.2f).sp, letterSpacing = 1.5.sp, textAlign = TextAlign.Center,
+                    )
+                    Ornament()
+                    Button({ desk.openFrom(work.id, null) }, Modifier.padding(top = 22.dp).widthIn(min = 260.dp).height(52.dp)) { Text("Read from the beginning") }
+                    var whole by rememberSaveable { mutableStateOf(false) }
+                    if (work.summary.isNotEmpty()) Text(
+                        work.summary,
+                        Modifier.widthIn(max = 620.dp).padding(vertical = 18.dp).clickable(onClickLabel = if (whole) "Show less" else "Show all") { whole = !whole }.animateContentSize(),
+                        fontFamily = Serif, fontSize = 18.sp, lineHeight = 26.sp, maxLines = if (whole) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
+                    ) else Spacer(Modifier.height(18.dp))
                 }
             }
-            items(names) { ListItem({ Text(shownName(it)) }, Modifier.clickable { desk.openFrom(work.id, it) }) }
+            items(names) { Place(shownName(it), it == desk.reading?.name && work.id == desk.reading?.work) { desk.openFrom(work.id, it) } }
         }
+    }
+}
+
+/** A passage to choose. */
+@Composable
+fun Place(name: String, here: Boolean, onOpen: () -> Unit) {
+    val colours = MaterialTheme.colorScheme
+    Surface(onOpen, shape = MaterialTheme.shapes.medium, color = if (here) colours.primaryContainer else colours.surfaceContainer) {
+        Text(
+            name, Modifier.padding(horizontal = 8.dp, vertical = 13.dp), if (here) colours.onPrimaryContainer else colours.onSurface,
+            fontFamily = Serif, fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }

@@ -52,7 +52,7 @@ class ScreensTest {
     @Test
     fun theLibraryOpensAWork() {
         rule.onNodeWithContentDescription("Library").performClick()
-        rule.onNodeWithText("Homer").performClick()
+        rule.onAllNodesWithText("Homer").onLast().performClick()
         shoot("library")
         rule.onNodeWithText("Odyssey").performClick()
         rule.onNodeWithText("Read from the beginning").performClick()

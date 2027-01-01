@@ -44,7 +44,7 @@ class TouchTest {
         // The hidden side has no marks
         return rule.onAllNodes(hasAnyAncestor(hasTestTag("original") or hasTestTag("translation"))).fetchSemanticsNodes().mapNotNull { node ->
             val text = node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull() ?: return@mapNotNull null
-            text.spanStyles.lastOrNull { it.item.background.alpha in .2f..0.24f }?.let { text.text.substring(it.start, it.end) }
+            text.getStringAnnotations("chosen", 0, text.length).lastOrNull()?.let { text.text.substring(it.start, it.end) }
         }.joinToString("\n")
     }
 
@@ -116,6 +116,16 @@ class TouchTest {
         val to = at("original", "μῆνιν ἄειδε", "θεὰ")
         touch { down(foot); moveTo(Offset((foot.x + to.x) / 2, foot.y)); moveTo(Offset(to.x + 9 * d, foot.y)); up() }
         chosen("ἄειδε θεὰ")
+    }
+
+    @Test
+    fun aHeldWordShowsItsMeaningAndOpensTheDictionary() {
+        val a = at("original", "μῆνιν ἄειδε", "ἄειδε")
+        touch { down(a); advanceEventTime(700); up() }
+        chosen("ἄειδε")
+        rule.onNodeWithText("Underline").assertExists()
+        rule.onNodeWithText("Look it up").performClick()
+        rule.onNodeWithText("The dictionaries are not on this phone yet.").assertExists()
     }
 
     @Test

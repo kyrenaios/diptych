@@ -17,7 +17,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,7 +49,6 @@ import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextIndent
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -74,7 +75,30 @@ data class Look(
 )
 
 /** Where a side of a line stands on the screen, to find the word under a finger. */
-private class Placed(var at: LayoutCoordinates? = null, var layout: TextLayoutResult? = null)
+private class Placed(var at: LayoutCoordinates? = null) {
+    var layout by mutableStateOf<TextLayoutResult?>(null)
+}
+
+/** How far below the baseline a mark on a letter goes. */
+private fun TextLayoutResult.foot(at: Int): Float {
+    val size = with(layoutInput.density) { layoutInput.style.fontSize.toPx() }
+    return getLineBaseline(getLineForOffset(at)) + size * .34f
+}
+
+/** The boxes around some letters, one to each line: close about them, however far apart the lines are. */
+private fun TextLayoutResult.boxes(from: Int, to: Int): List<androidx.compose.ui.geometry.Rect> {
+    val text = layoutInput.text
+    val size = with(layoutInput.density) { layoutInput.style.fontSize.toPx() }
+    return (getLineForOffset(from)..getLineForOffset((to - 1).coerceAtLeast(from))).mapNotNull { line ->
+        var a = maxOf(from, getLineStart(line))
+        var b = minOf(to, getLineEnd(line, true))
+        while (a < b && text[a].isWhitespace()) a++
+        while (b > a && text[b - 1].isWhitespace()) b--
+        if (a >= b) return@mapNotNull null
+        val base = getLineBaseline(line)
+        androidx.compose.ui.geometry.Rect(getBoundingBox(a).left, base - size * .98f, getBoundingBox(b - 1).right, base + size * .34f)
+    }
+}
 
 private data class Spot(val row: Int, val side: Side)
 
@@ -134,7 +158,7 @@ private class Page(val list: LazyListState) {
             val layout = p.layout ?: return null
             if (at !in 0 until layout.layoutInput.text.length) return null
             val box = layout.getBoundingBox(at)
-            return page.localPositionOf(there, if (right) box.bottomRight else box.bottomLeft)
+            return page.localPositionOf(there, Offset(if (right) box.right else box.left, layout.foot(at)))
                 .takeIf { it.y in 0f..page.size.height.toFloat() }
         }
         return foot(w.fromRow.toInt(), w.from.toInt(), false) to foot(w.toRow.toInt(), w.to.toInt() - 1, true)
@@ -243,6 +267,8 @@ fun Leaf(
                 val reach = 24.dp.toPx()
                 val drop = Offset(0f, 9.dp.toPx())
                 val edge = 56.dp.toPx()
+                // The toolbar floats over the foot of the page
+                val low = 130.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val at = page ?: return@awaitEachGesture
@@ -259,7 +285,7 @@ fun Leaf(
                             // Near an edge the page moves on under a finger at rest
                             val past = when {
                                 finger.y < edge -> finger.y - edge
-                                finger.y > size.height - edge -> finger.y - (size.height - edge)
+                                finger.y > size.height - low -> finger.y - (size.height - low)
                                 else -> 0f
                             }
                             val event = if (past == 0f) awaitPointerEvent(PointerEventPass.Initial)
@@ -318,7 +344,7 @@ fun Leaf(
                             choose(words, false)
                             // Above the sheet that is to tell about it
                             val foot = words?.let { shown.ends(at, it).second }?.y ?: 0f
-                            if (foot > size.height * .38f) scope.launch { shown.list.animateScrollBy(foot - size.height * .3f) }
+                            if (foot > size.height * .33f) scope.launch { shown.list.animateScrollBy(foot - size.height * .26f) }
                         }
                         // Held: choose the word, and more with a drag
                         null -> {
@@ -400,6 +426,7 @@ private fun Side(
     modifier: Modifier,
 ) {
     val colours = MaterialTheme.colorScheme
+    val rule = colours.outlineVariant.copy(alpha = .6f)
     val original = TextStyle(
         fontFamily = look.original,
         fontSize = look.size.sp,
@@ -423,7 +450,7 @@ private fun Side(
             // The other face is there, but not for a screen reader
             .then(if (up) Modifier.semantics { testTagsAsResourceId = true; testTag = shows.tag } else Modifier.clearAndSetSemantics { }),
         state = face.list,
-        contentPadding = PaddingValues(margin, 8.dp, margin, 120.dp),
+        contentPadding = PaddingValues(margin, 8.dp, margin, 180.dp),
     ) {
         item { Heading(reading, look) }
         itemsIndexed(reading.lines) { i, line ->
@@ -433,11 +460,16 @@ private fun Side(
                 Modifier.fillMaxWidth()
                     .onSizeChanged { if (facing == null) face.heights[i] = it.height }
                     .heightIn(min = with(LocalDensity.current) { least.toDp() })
+                    .drawBehind {
+                        // Ruled, as the margin of a manuscript
+                        val x = 51.dp.toPx()
+                        drawLine(rule, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                    }
                     .padding(end = 16.dp, bottom = if (shows == Shows.Both) 8.dp else 6.dp),
             ) {
                 Text(
                     if (line.always || here) line.number else if (line.number.any { it.isDigit() }) "·" else "",
-                    Modifier.width(48.dp).padding(end = 10.dp).alignByBaseline().then(if (line.always || here) Modifier else Modifier.clearAndSetSemantics { }),
+                    Modifier.width(44.dp).alignByBaseline().then(if (line.always || here) Modifier else Modifier.clearAndSetSemantics { }),
                     color = colours.secondary,
                     fontFamily = look.latin,
                     fontSize = if (line.number.length > 5) 12.sp else 15.sp,
@@ -445,6 +477,7 @@ private fun Side(
                     maxLines = 1,
                     softWrap = false,
                 )
+                Spacer(Modifier.width(18.dp))
                 val indent = if (line.indent) 16.dp else 0.dp
                 if (columns) {
                     Box(Modifier.weight(1f).padding(start = indent, end = 28.dp).alignByBaseline()) { Words(face, Spot(i, Side.SOURCE), line.source, original, marks, chosen, reading, choose) }
@@ -470,17 +503,18 @@ private fun Side(
 @Composable
 private fun Heading(reading: Reading, look: Look) {
     Column(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 20.dp),
+        Modifier.fillMaxWidth().padding(start = 24.dp, top = 28.dp, end = 24.dp, bottom = 36.dp),
         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
     ) {
-        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-        Text(reading.author, fontFamily = look.latin, fontSize = 19.sp, color = quiet, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
-        val size = when { reading.title.length > 40 -> 20; reading.title.length > 18 -> 25; else -> 33 }
+        val colours = MaterialTheme.colorScheme
+        Text(reading.author, fontFamily = look.latin, fontSize = 21.sp, color = colours.onSurfaceVariant, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+        val size = when { reading.title.length > 40 -> 23; reading.title.length > 18 -> 29; else -> 40 }
         Text(
-            reading.title.uppercase(java.util.Locale.ROOT),
-            fontFamily = look.title, fontSize = size.sp, lineHeight = (size * 1.25f).sp, letterSpacing = 1.sp, textAlign = TextAlign.Center,
+            reading.title.uppercase(java.util.Locale.ROOT), Modifier.padding(top = 6.dp, bottom = 14.dp),
+            fontFamily = look.title, fontSize = size.sp, lineHeight = (size * 1.2f).sp, letterSpacing = 1.5.sp, textAlign = TextAlign.Center,
         )
-        Text(shownName(reading.name), fontFamily = look.latin, fontSize = 16.sp, color = MaterialTheme.colorScheme.secondary)
+        Ornament()
+        Text(shownName(reading.name), Modifier.padding(top = 12.dp), fontFamily = look.latin, fontSize = 18.sp, color = colours.secondary)
     }
 }
 
@@ -544,15 +578,25 @@ private fun Words(
                 val small = if (n.note) SpanStyle(colours.primary, .65.em, baselineShift = BaselineShift.Superscript) else SpanStyle(colours.secondary, .7.em)
                 addStyle(small, n.start.toInt(), n.end.toInt())
             }
-            for (m in noted) {
-                addStyle(SpanStyle(background = colours.tertiaryContainer.copy(alpha = .55f), textDecoration = TextDecoration.Underline), m.start.toInt(), m.end.toInt().coerceAtMost(length))
-            }
-            if (words != null && words.last <= length) addStyle(SpanStyle(background = colours.primary.copy(alpha = .22f)), words.first, words.last)
+            // Drawn below, not by the text, which would fill the lines from top to bottom
+            for (m in noted) addStringAnnotation("noted", "", m.start.toInt(), m.end.toInt().coerceAtMost(length))
+            if (words != null && words.last <= length) addStringAnnotation("chosen", "", words.first, words.last)
         }
     }
     Text(
         shown,
-        Modifier.semantics { customActions = actions }.onGloballyPositioned { placed.at = it; if (words != null) face.moved++ },
+        Modifier.semantics { customActions = actions }.drawBehind {
+            val layout = placed.layout?.takeIf { it.layoutInput.text.length == shown.length } ?: return@drawBehind
+            val out = 2.dp.toPx()
+            fun each(tag: String, draw: (androidx.compose.ui.geometry.Rect) -> Unit) =
+                shown.getStringAnnotations(tag, 0, shown.length).forEach { if (it.start < it.end) layout.boxes(it.start, it.end).forEach(draw) }
+            val round = CornerRadius(5.dp.toPx())
+            each("noted") {
+                drawRoundRect(colours.tertiaryContainer.copy(alpha = .5f), it.topLeft - Offset(out, 0f), Size(it.width + 2 * out, it.height), round)
+                drawLine(colours.tertiary, it.bottomLeft - Offset(0f, out), it.bottomRight - Offset(0f, out), 1.5.dp.toPx())
+            }
+            each("chosen") { drawRoundRect(colours.primary.copy(alpha = .24f), it.topLeft - Offset(out, 0f), Size(it.width + 2 * out, it.height), round) }
+        }.onGloballyPositioned { placed.at = it; if (words != null) face.moved++ },
         style = style,
         onTextLayout = { placed.layout = it; if (words != null) face.moved++ },
     )

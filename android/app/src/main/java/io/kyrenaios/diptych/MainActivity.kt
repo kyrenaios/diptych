@@ -5,6 +5,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -72,7 +79,7 @@ fun Theme(content: @Composable () -> Unit) {
             onSecondaryContainer = Color(0xff05201c), background = Color(0xfff4fbf8), surface = Color(0xfff4fbf8),
         )
     }
-    MaterialTheme(colours, content = content)
+    MaterialTheme(colours, typography = Letters, content = content)
 }
 
 @Composable
@@ -85,19 +92,34 @@ fun Whole(desk: Desk) {
     CompositionLocalProvider(LocalWays provides rememberWays(desk)) {
     Surface(Modifier.fillMaxSize()) {
         Box {
-            when (desk.screens.lastOrNull()) {
-                null -> if (!desk.settings.welcomed) WelcomeScreen(desk) else ReaderScreen(desk)
-                Screen.Shelves -> ShelvesScreen(desk)
-                Screen.Work -> WorkScreen(desk)
-                Screen.Face -> FaceScreen(desk)
-                Screen.AddFace -> AddFaceScreen(desk)
-                Screen.Files -> FilesScreen(desk)
-                Screen.Help -> HelpScreen(desk)
-                Screen.Connect -> ConnectScreen(desk)
-                Screen.About -> AboutScreen(desk)
-                Screen.Licences -> LicencesScreen(desk)
+            // What was searched and how far it was scrolled is there again on the way back
+            val kept = rememberSaveableStateHolder()
+            val before = remember { mutableSetOf<Screen>() }
+            LaunchedEffect(desk.screens.toList()) {
+                (before - desk.screens.toSet()).forEach { kept.removeState(it.name) }
+                before.clear()
+                before += desk.screens
             }
-            SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
+            AnimatedContent(
+                desk.screens.lastOrNull(), label = "screen",
+                transitionSpec = { (fadeIn(tween(220, 60)) + scaleIn(tween(260, 40), .97f)) togetherWith fadeOut(tween(90)) },
+            ) { screen ->
+                kept.SaveableStateProvider(screen?.name ?: "reader") {
+                    when (screen) {
+                        null -> if (!desk.settings.welcomed) WelcomeScreen(desk) else ReaderScreen(desk)
+                        Screen.Shelves -> ShelvesScreen(desk)
+                        Screen.Work -> WorkScreen(desk)
+                        Screen.Face -> FaceScreen(desk)
+                        Screen.AddFace -> AddFaceScreen(desk)
+                        Screen.Files -> FilesScreen(desk)
+                        Screen.Help -> HelpScreen(desk)
+                        Screen.Connect -> ConnectScreen(desk)
+                        Screen.About -> AboutScreen(desk)
+                        Screen.Licences -> LicencesScreen(desk)
+                    }
+                }
+            }
+            SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp))
         }
     }
     }

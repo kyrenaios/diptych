@@ -3,7 +3,15 @@ package io.kyrenaios.diptych
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.*
@@ -98,37 +106,60 @@ fun ReaderScreen(desk: Desk) {
     Scaffold(
         Modifier.weight(1f),
         topBar = {
-            TopAppBar(
-                title = { if (oneBar) passages(Modifier) },
-                navigationIcon = { IconButton({ desk.screens.add(Screen.Shelves) }) { Icon(Icons.books, "Library") } },
-                actions = {
-                    if (oneBar) companions()
-                    TextButton({ sheet = if (wide && sheet == Sheet.Appearance) null else Sheet.Appearance }) {
-                        Text("Aa", Modifier.semantics { contentDescription = "Appearance" }, fontFamily = look.latin, fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            val c = chosen
+            val title = @Composable {
+                if (oneBar) passages(Modifier)
+                // What is read, once the heading is out of sight
+                else AnimatedVisibility(settings.row > 0, enter = fadeIn(), exit = fadeOut()) { Text(reading.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            val library = @Composable { IconButton({ desk.screens.add(Screen.Shelves) }) { Icon(Icons.books, "Library") } }
+            val actions: @Composable RowScope.() -> Unit = {
+                if (oneBar) companions()
+                TextButton({ sheet = if (wide && sheet == Sheet.Appearance) null else Sheet.Appearance }) {
+                    Text("Aa", Modifier.semantics { contentDescription = "Appearance" }, fontFamily = Serif, fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
             Column {
-                Incoming(desk)
-                if (c != null && word == null) ChoiceBar(
-                    onUnderline = { desk.addNote(c, ""); chosen = null },
-                    onNote = { sheet = Sheet.Write },
-                    onAsk = { reading.talk.draft = "About “${c.text.replace('\n', ' ')}” (${c.place}): "; chosen = null; tab = 0; sheet = Sheet.Companion },
-                    onClear = { chosen = null },
-                ) else if (!oneBar) BottomAppBar { passages(Modifier.weight(1f)); companions() }
+                if (oneBar) TopAppBar(title, navigationIcon = library, actions = actions) else CenterAlignedTopAppBar(title, navigationIcon = library, actions = actions)
+                // How far into the work this is
+                if (reading.names.size > 1) Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    val far by animateFloatAsState((reading.at + 1f) / reading.names.size, label = "far")
+                    Box(Modifier.fillMaxWidth(far).fillMaxHeight().background(MaterialTheme.colorScheme.primary.copy(alpha = .7f)))
+                }
             }
         },
     ) { inside ->
-        key(reading) {
-            Leaf(
-                reading, look, reading.entries.flatMap { it.marks }, settings.row to settings.offset,
-                { row, offset -> settings.row = row; settings.offset = offset },
-                flips, turned, { turned = it }, chosen, { c, h -> chosen = c; held = h },
-                Modifier.padding(inside).fillMaxSize(),
-            )
+        Box(Modifier.padding(top = inside.calculateTopPadding()).fillMaxSize()) {
+            key(reading) {
+                Leaf(
+                    reading, look, reading.entries.flatMap { it.marks }, settings.row to settings.offset,
+                    { row, offset -> settings.row = row; settings.offset = offset },
+                    flips, turned, { turned = it }, chosen, { c, h -> chosen = c; held = h },
+                    Modifier.fillMaxSize(),
+                )
+            }
+            // The text fades out under the toolbar, which floats
+            val ground = MaterialTheme.colorScheme.surface
+            val c = chosen
+            val choosing = c != null && word == null
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .then(if (oneBar && !choosing) Modifier else Modifier.background(Brush.verticalGradient(0f to Color.Transparent, .3f to ground.copy(alpha = .9f), .55f to ground)))
+                    .navigationBarsPadding().padding(start = 12.dp, top = 28.dp, end = 12.dp, bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Incoming(desk)
+                if (c != null && choosing) Floating {
+                    if (c.side == Side.SOURCE && c.text.none { it.isWhitespace() }) Glance(desk, reading, c, look) { held = false }
+                    ChoiceBar(
+                        onUnderline = { desk.addNote(c, ""); chosen = null },
+                        onNote = { sheet = Sheet.Write },
+                        onAsk = { reading.talk.draft = "About “${c.text.replace('\n', ' ')}” (${c.place}): "; chosen = null; tab = 0; sheet = Sheet.Companion },
+                        onClear = { chosen = null },
+                    )
+                } else if (!oneBar) Floating {
+                    Row(Modifier.height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { passages(Modifier.weight(1f)); companions() }
+                }
+            }
         }
     }
 
@@ -160,13 +191,58 @@ private fun Drawer(onClose: () -> Unit, scrim: Color = BottomSheetDefaults.Scrim
     }
 }
 
+/** What floats over the foot of the page. */
+@Composable
+private fun Floating(content: @Composable ColumnScope.() -> Unit) = Surface(
+    Modifier.widthIn(max = 560.dp).fillMaxWidth(), RoundedCornerShape(30.dp), MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp,
+) { Column(Modifier.animateContentSize(), content = content) }
+
+/** What a word means, in short. The dictionary opens at a touch, and until then the handles are free. */
+@Composable
+private fun Glance(desk: Desk, reading: Reading, word: Choice, look: Look, onOpen: () -> Unit) {
+    val found = found(desk, reading, word)
+    val first = found?.lemmas?.firstOrNull()
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open the dictionary", onClick = onOpen).padding(start = 20.dp, top = 14.dp, end = 16.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(buildAnnotatedString {
+                withStyle(SpanStyle(fontFamily = look.original, fontSize = 23.sp)) { append(first?.head ?: word.text) }
+                if (!first?.gloss.isNullOrEmpty()) withStyle(SpanStyle(fontFamily = look.latin, fontSize = 19.sp, fontStyle = FontStyle.Italic)) { append("  ${first?.gloss}") }
+            }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val about = when {
+                desk.lexicon == null -> "Look it up"
+                found == null -> "…"
+                first == null -> "Not in the dictionary"
+                else -> first.parses.joinToString(" · ")
+            }
+            if (about.isNotEmpty()) Text(about, color = quiet, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.right, null, Modifier.size(20.dp), quiet)
+    }
+    HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun found(desk: Desk, reading: Reading, word: Choice): Found? {
+    val lexicon = desk.lexicon
+    return produceState<Found?>(null, word.text, lexicon) {
+        value = null
+        value = lexicon?.let { withContext(Dispatchers.IO) { runCatching { it.find(word.text, reading.greek) }.getOrNull() } }
+    }.value
+}
+
 /** What can be done with the words that were chosen. */
 @Composable
-private fun ChoiceBar(onUnderline: () -> Unit, onNote: () -> Unit, onAsk: () -> Unit, onClear: () -> Unit) = BottomAppBar {
+private fun ChoiceBar(onUnderline: () -> Unit, onNote: () -> Unit, onAsk: () -> Unit, onClear: () -> Unit) = Row(
+    Modifier.height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically,
+) {
     @Composable
-    fun action(name: String, icon: androidx.compose.ui.graphics.vector.ImageVector, act: () -> Unit) = TextButton(act) {
+    fun action(name: String, icon: androidx.compose.ui.graphics.vector.ImageVector, act: () -> Unit) = TextButton(act, contentPadding = PaddingValues(horizontal = 10.dp)) {
         Icon(icon, null, Modifier.size(20.dp))
-        Text(name, Modifier.padding(start = 8.dp))
+        Text(name, Modifier.padding(start = 6.dp), maxLines = 1)
     }
     action("Underline", Icons.underline, onUnderline)
     action("Note", Icons.note, onNote)
@@ -193,15 +269,13 @@ fun spelled(spans: List<Span>, greek: androidx.compose.ui.text.font.FontFamily, 
 private fun WordSheet(desk: Desk, reading: Reading, word: Choice, look: Look, onNote: () -> Unit, onAsk: () -> Unit, onClose: () -> Unit) {
     val lexicon = desk.lexicon
     val greek = desk.faces.of(desk.settings.greekFace, Role.Greek).family
-    val found by produceState<Found?>(null, word.text, lexicon) {
-        value = lexicon?.let { withContext(Dispatchers.IO) { runCatching { it.find(word.text, reading.greek) }.getOrNull() } }
-    }
+    val found = found(desk, reading, word)
     var open by remember(word.text) { mutableStateOf<Long?>(null) }
     LaunchedEffect(found) { open = found?.lemmas?.firstOrNull()?.entry }
     Drawer(onClose, Color.Transparent) {
         Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().then(if (LocalPane.current) Modifier else Modifier.heightIn(max = 460.dp))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(word.text, Modifier.weight(1f), fontFamily = look.original, fontSize = 30.sp)
+                Text(word.text, Modifier.weight(1f), fontFamily = look.original, fontSize = 36.sp, lineHeight = 46.sp)
                 IconButton({ desk.addNote(word, ""); onClose() }) { Icon(Icons.underline, "Underline") }
                 IconButton(onNote) { Icon(Icons.note, "Write a note") }
             }
@@ -228,7 +302,7 @@ private fun WordSheet(desk: Desk, reading: Reading, word: Choice, look: Look, on
                                     withStyle(SpanStyle(fontFamily = look.original, fontSize = 21.sp)) { append(lemma.head) }
                                     if (lemma.gloss.isNotEmpty()) withStyle(SpanStyle(fontFamily = look.latin, fontSize = 18.sp, fontStyle = FontStyle.Italic)) { append("  ${lemma.gloss}") }
                                 })
-                                lemma.parses.forEach { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium) }
+                                FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { lemma.parses.forEach { Pill(it) } }
                             }
                         }
                         if (open == lemma.entry) item { EntryText(lexicon, reading.greek, lemma.entry, greek, look) }
@@ -312,14 +386,10 @@ private fun PassageSheet(desk: Desk, reading: Reading, onClose: () -> Unit) = Dr
             singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { go() }),
             trailingIcon = { IconButton({ go() }) { Icon(Icons.right, "Go") } },
         )
-        LazyVerticalGrid(GridCells.Adaptive(150.dp), state = rememberLazyGridState((reading.at - 4).coerceAtLeast(0)), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(reading.names) { name ->
-                val here = name == reading.name
-                TextButton({ desk.openFrom(reading.work, name); onClose() }, colors = if (here) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.textButtonColors()) {
-                    Text(shownName(name), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
+        LazyVerticalGrid(
+            GridCells.Adaptive(132.dp), state = rememberLazyGridState((reading.at - 4).coerceAtLeast(0)), contentPadding = PaddingValues(bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { items(reading.names) { name -> Place(shownName(name), name == reading.name) { desk.openFrom(reading.work, name); onClose() } } }
     }
 }
 

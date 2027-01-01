@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,10 +15,26 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // Gradle -Pphone leaves out the emulator's
+        ndk { abiFilters += if (project.hasProperty("phone")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }
+    }
+    // The key and its password are outside the repository. Without them the release is unsigned.
+    val signing = File(System.getenv("DIPTYCH_SIGNING") ?: "none")
+    if (signing.exists()) signingConfigs.create("release") {
+        val p = Properties().apply { signing.inputStream().use { load(it) } }
+        storeFile = signing.resolveSibling(p.getProperty("storeFile"))
+        storePassword = p.getProperty("password")
+        keyAlias = p.getProperty("keyAlias")
+        keyPassword = p.getProperty("password")
     }
     buildTypes {
         debug { applicationIdSuffix = ".test" } // can sit beside the real one
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro")
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
     buildFeatures { compose = true }
     compileOptions {

@@ -118,6 +118,7 @@ class WideTest {
         val work = desk.shelves!!.authors.first { it.name == "Plato" }.works.first { it.title == "Apology" }
         rule.runOnUiThread { desk.openFrom(work.id, null) }
         rule.waitUntil(10_000) { desk.reading?.title == "Apology" }
+        rule.onNodeWithContentDescription("Show the translation").assertExists() // as prose begins
         rule.waitForIdle()
         val all = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNodes().map { it.config[SemanticsActions.CustomActions] }
         assertTrue(all.isNotEmpty() && all.all { it.size <= 32 })

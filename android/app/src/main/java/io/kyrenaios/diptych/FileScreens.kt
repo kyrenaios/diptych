@@ -21,6 +21,18 @@ import kotlinx.coroutines.launch
 
 const val RELEASES = "https://github.com/kyrenaios/diptych-texts/releases/latest"
 
+/** Ways to the files that lead through a screen of Android's. */
+class Ways(val start: (List<Load>) -> Unit, val open: () -> Unit)
+
+val LocalWays = staticCompositionLocalOf<Ways> { error("none") }
+
+/**
+ * For all screens, and outside of them: if the one that asked is gone when
+ * Android answers, the answer is lost.
+ */
+@Composable
+fun rememberWays(desk: Desk) = Ways(starter(desk), opener(desk))
+
 /** Starts downloads, once Android has been asked whether they may be shown. */
 @Composable
 private fun starter(desk: Desk): (List<Load>) -> Unit {
@@ -44,8 +56,7 @@ private fun opener(desk: Desk): () -> Unit {
 @Composable
 fun WelcomeScreen(desk: Desk) {
     val settings = desk.settings
-    val start = starter(desk)
-    val open = opener(desk)
+    val (start, open) = LocalWays.current.run { start to open }
     val wanted = remember { mutableStateMapOf<Load, Boolean>().apply { desk.loads.forEach { put(it, true) } } }
     val look = look(desk, true)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
@@ -83,8 +94,7 @@ private fun WifiRow(settings: Settings) = ListItem(
 /** What is on the phone, what is coming in, and how to bring more. */
 @Composable
 fun FilesScreen(desk: Desk) {
-    val start = starter(desk)
-    val open = opener(desk)
+    val (start, open) = LocalWays.current.run { start to open }
     var removing by remember { mutableStateOf<Load?>(null) }
     Scaffold(topBar = { Bar("Texts on this phone", desk) }) { inside ->
         Column(Modifier.padding(inside).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {

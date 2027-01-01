@@ -64,7 +64,8 @@ fun ReaderScreen(desk: Desk) {
     }
     val word = chosen?.takeIf { !held && it.side == Side.SOURCE }
 
-    BackHandler(chosen != null || (settings.flips && turned)) { if (chosen != null) chosen = null else turned = false }
+    val flips = if (reading.passage.verse()) settings.verseFlips else settings.proseFlips
+    BackHandler(chosen != null || (flips && turned)) { if (chosen != null) chosen = null else turned = false }
 
     BoxWithConstraints {
     // Wide: what is a sheet on a phone stands beside the page. Broad or low: one bar for all
@@ -83,7 +84,7 @@ fun ReaderScreen(desk: Desk) {
         }
     }
     val companions = @Composable {
-        if (settings.flips) FilledTonalIconButton({ chosen = null; turned = !turned }) {
+        if (flips) FilledTonalIconButton({ chosen = null; turned = !turned }) {
             Icon(Icons.flip, if (turned) "Show the original" else "Show the translation")
         }
         // In the pane these close it again
@@ -125,7 +126,7 @@ fun ReaderScreen(desk: Desk) {
             Leaf(
                 reading, look, reading.entries.flatMap { it.marks }, settings.row to settings.offset,
                 { row, offset -> settings.row = row; settings.offset = offset },
-                settings.flips, turned, { turned = it }, chosen, { c, h -> chosen = c; held = h },
+                flips, turned, { turned = it }, chosen, { c, h -> chosen = c; held = h },
                 Modifier.padding(inside).fillMaxSize(),
             )
         }
@@ -259,11 +260,17 @@ private fun EntryText(lexicon: Lexicon, isGreek: Boolean, entry: Long, greek: an
 private fun AppearanceSheet(desk: Desk, onClose: () -> Unit) = Drawer(onClose, Color.Transparent) {
     val s = desk.settings
     Column(Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-            SegmentedButton(!s.flips, { s.flips = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Parallel") }
-            SegmentedButton(s.flips, { s.flips = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Original only") }
+        @Composable
+        fun view(of: String, flips: Boolean, set: (Boolean) -> Unit) = Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(of, Modifier.width(64.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                SegmentedButton(!flips, { set(false) }, SegmentedButtonDefaults.itemShape(0, 2), Modifier.semantics { contentDescription = "$of in parallel" }) { Text("Parallel") }
+                SegmentedButton(flips, { set(true) }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.semantics { contentDescription = "$of: original only" }) { Text("Original only") }
+            }
         }
-        if (s.flips) Text("Swipe sideways to turn the page over to the translation.", Modifier.padding(bottom = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        view("Verse", s.verseFlips) { s.verseFlips = it }
+        view("Prose", s.proseFlips) { s.proseFlips = it }
+        if (s.verseFlips || s.proseFlips) Text("In “Original only”, swipe sideways to turn the page over to the translation.", Modifier.padding(bottom = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         Measure("Original", s.original, 14f..36f, "%.0f") { s.original = Math.round(it).toFloat() }
         Measure("Translation", s.translation, 12f..32f, "%.0f") { s.translation = Math.round(it).toFloat() }
         Measure("Spacing", s.spacing, 1.1f..2f, "%.2f") { s.spacing = Math.round(it * 20) / 20f }

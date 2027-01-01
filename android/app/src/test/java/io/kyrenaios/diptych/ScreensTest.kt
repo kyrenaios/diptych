@@ -89,8 +89,8 @@ class ScreensTest {
     @Test
     fun theAppearanceChangesAndStays() {
         rule.onNodeWithText("Aa").performClick()
-        rule.onNodeWithText("Original only").performClick()
-        assertTrue(desk.settings.flips)
+        rule.onNodeWithContentDescription("Verse: original only").performClick()
+        assertTrue(desk.settings.verseFlips)
         rule.onNodeWithText("GFS Didot").performClick()
         rule.onNodeWithText("GFS Porson").performClick()
         shoot("faces")

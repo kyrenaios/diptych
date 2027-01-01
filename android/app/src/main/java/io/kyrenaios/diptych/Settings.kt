@@ -9,8 +9,9 @@ import kotlin.reflect.KProperty
 
 /** What the reader has chosen, kept as it changes. */
 class Settings(private val kept: SharedPreferences) {
-    /** The original alone, with the translation on the other side of the leaf. */
-    var flips by bool("flips", false)
+    /** The original alone, with the translation on the other side of the leaf. A section of prose is too long to have it below. */
+    var verseFlips by bool("flips", false)
+    var proseFlips by bool("flips-prose", true)
     var original by float("original", 20f)
     var translation by float("translation", 17f)
     var spacing by float("spacing", 1.45f)

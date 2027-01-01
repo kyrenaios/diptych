@@ -82,6 +82,7 @@ fun Whole(desk: Desk) {
         desk.trouble?.let { snack.showSnackbar(it); desk.trouble = null }
     }
     BackHandler(desk.screens.isNotEmpty()) { desk.screens.removeAt(desk.screens.lastIndex) }
+    CompositionLocalProvider(LocalWays provides rememberWays(desk)) {
     Surface(Modifier.fillMaxSize()) {
         Box {
             when (desk.screens.lastOrNull()) {
@@ -98,6 +99,7 @@ fun Whole(desk: Desk) {
             }
             SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
         }
+    }
     }
 }
 

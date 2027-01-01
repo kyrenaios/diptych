@@ -10,7 +10,7 @@
 mod lexicon;
 
 use diptych_core::fetch::{self, Release};
-use diptych_core::page::{Author, Page};
+use diptych_core::page::{Author, Bit, Page};
 use diptych_core::texts::{self, FORMAT, KIND, SCHEMA, Texts};
 use diptych_core::{html, packed, store};
 use rusqlite::{Connection, OpenFlags, params};
@@ -31,10 +31,46 @@ const SAMPLE: usize = 48 << 20;
 const LICENCE: &str = "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/";
 const CREDITS: &str = "English translations, summaries and notes: Humanitext Reader, https://reader.humanitext.ai/, AI translation, \
     CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Greek and Latin texts: the editions and licences named with each work. \
-    Changes: the text was extracted from the pages of the Humanitext Reader and put into one file. \
+    Changes: the text was extracted from the pages of the Humanitext Reader and put into one file, and quotation marks that closed where they should open were turned. \
     Diptych is not connected to Humanitext, nor endorsed by it.";
 
 type Any<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// Critical editions that appeared only outside the United States, and too late
+/// to be surely free there or in their own countries.
+const HELD: [&str; 4] = [
+    "urn:cts:greekLit:tlg0086.tlg034.humanitext-grc2", // Poetics, Kassel, Oxford 1965
+    "urn:cts:greekLit:tlg0086.tlg035.humanitext-grc2", // Politics, Ross, Oxford 1957
+    "urn:cts:greekLit:tlg0086.tlg038.humanitext-grc2", // Rhetoric, Ross, Oxford 1959
+    "urn:cts:greekLit:tlg0552.tlg009.humanitext-grc1", // Ostomachion, Mugler, Paris 1971
+];
+
+/// A quotation that opens with a closing mark, as most in Humanitext's
+/// translations do, gets an opening one: where the mark has a space or nothing
+/// before it and a letter behind it, it can be no other.
+fn open_quotes(page: &mut Page) -> usize {
+    let mut changed = 0;
+    for row in &mut page.rows {
+        let mut before = ' ';
+        let bits = &mut row.translation;
+        for i in 0..bits.len() {
+            // Behind the last letter of this piece comes the next piece
+            let next = bits[i + 1..].iter().find_map(|b| if let Bit::Text(t) = b { t.chars().next() } else { None });
+            let Bit::Text(text) = &mut bits[i] else { continue };
+            let letters: Vec<char> = text.chars().collect();
+            let mut out = String::with_capacity(text.len());
+            for (k, &c) in letters.iter().enumerate() {
+                let behind = letters.get(k + 1).copied().or(next);
+                let opens = c == '”' && before.is_whitespace() && behind.is_some_and(|b| b.is_alphabetic() || b == '‘');
+                changed += opens as usize;
+                out.push(if opens { '“' } else { c });
+                before = c;
+            }
+            *text = out;
+        }
+    }
+    changed
+}
 
 /// A passage on its way into the file.
 struct Passage {
@@ -51,6 +87,8 @@ struct Work {
     shared: [String; 3],
     licence: String,
     passages: Vec<Passage>,
+    /// So many quotation marks were put right.
+    quotes: usize,
 }
 
 fn main() -> Any<()> {
@@ -121,12 +159,13 @@ fn read_work(db: &Connection, urn: &str) -> Any<Work> {
         .query_row("SELECT id FROM pages WHERE kind = 'work' AND status = 1 AND work = ?1", [short], |r| r.get(0))
         .map_err(|e| format!("{urn}: no page about it: {e}"))?;
     let licence = html::licence(&html(db, about)?).ok_or_else(|| format!("{urn}: no licence"))?;
-    let mut work = Work { urn: urn.into(), greek: false, shared: Default::default(), licence, passages: Vec::new() };
+    let mut work = Work { urn: urn.into(), greek: false, shared: Default::default(), licence, passages: Vec::new(), quotes: 0 };
     for (id, name, accessed) in list {
-        let page = Page::parse(&html(db, id)?).ok_or_else(|| format!("{urn}:{name}: cannot be read"))?;
+        let mut page = Page::parse(&html(db, id)?).ok_or_else(|| format!("{urn}:{name}: cannot be read"))?;
         if page.urn != format!("{urn}:{name}") {
             return Err(format!("{urn}:{name}: says it is {}", page.urn).into());
         }
+        work.quotes += open_quotes(&mut page);
         let shared = [page.author.clone(), page.title.clone(), page.edition.clone()];
         if work.passages.is_empty() {
             work.shared = shared;
@@ -182,7 +221,7 @@ fn run(pages: &Path, folder: &Path, author: &str) -> Any<()> {
     let urns: Vec<String> =
         db.prepare("SELECT work FROM pages WHERE kind = 'read' AND status = 1 GROUP BY work ORDER BY min(id)")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let of = |work: &str| author.is_empty() || work.split(':').next_back().is_some_and(|w| w.split('.').next() == Some(author));
-    let urns: Vec<String> = urns.into_iter().filter(|u| of(u)).collect();
+    let urns: Vec<String> = urns.into_iter().filter(|u| of(u) && !HELD.contains(&u.as_str())).collect();
     println!("Reading {} works…", urns.len());
     let works = each(&urns, || Ok(open(pages)?), |db, urn| read_work(db, urn))?;
     let authors: Vec<i64> = db.prepare("SELECT id FROM pages WHERE kind = 'author' AND status = 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
@@ -191,6 +230,7 @@ fn run(pages: &Path, folder: &Path, author: &str) -> Any<()> {
     authors.retain(|a| !a.works.is_empty());
     authors.sort_by_key(|a| a.name.to_lowercase());
 
+    println!("{} quotation marks turned to open", works.iter().map(|w| w.quotes).sum::<usize>());
     println!("Making the dictionaries…");
     let dictionaries = thread::scope(|s| {
         let works = &works;
@@ -287,4 +327,24 @@ fn check(file: &Path, works: &[Work]) -> Any<usize> {
         Ok(wrong)
     })?;
     Ok(wrong.into_iter().sum())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use diptych_core::page::Row;
+
+    #[test]
+    fn quotations_open_with_an_opening_mark() {
+        let text = |t: &str| Bit::Text(t.into());
+        let marked = |bits: Vec<Bit>| {
+            let mut page = Page { rows: vec![Row { translation: bits, ..Row::default() }], ..Page::default() };
+            let n = open_quotes(&mut page);
+            (n, page.rows.remove(0).translation)
+        };
+        assert_eq!(marked(vec![text("”Old man,” he said, ”go.” ”")]), (2, vec![text("“Old man,” he said, “go.” ”")]));
+        let split = vec![text("He said: ”"), Bit::Marker("5".into()), text("Go” away")];
+        assert_eq!(marked(split), (1, vec![text("He said: “"), Bit::Marker("5".into()), text("Go” away")]));
+        assert_eq!(marked(vec![text("He went”"), text("and")]).0, 0);
+    }
 }

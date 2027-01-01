@@ -1,7 +1,8 @@
-//! Fetching the file of the texts from Diptych's own releases. A download that
+//! Fetching the texts and the dictionaries from Diptych's own releases. A download that
 //! is cut off goes on where it was, also after the app was closed.
 
-use crate::texts::{FORMAT, Texts};
+use crate::dictionary::{self, Dictionary};
+use crate::texts::{self, Texts};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
@@ -11,14 +12,45 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-/// Says what the latest file is.
-pub const LATEST: &str = "https://github.com/kyrenaios/diptych-texts/releases/latest/download/texts.json";
 /// Where a reader finds the file by hand.
 pub const RELEASES: &str = "https://github.com/kyrenaios/diptych-texts/releases";
+/// The files there are to fetch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Goods {
+    Texts,
+    Dictionaries,
+}
+
+impl Goods {
+    /// Says what the latest file is.
+    pub fn latest(self) -> &'static str {
+        match self {
+            Goods::Texts => "https://github.com/kyrenaios/diptych-texts/releases/latest/download/texts.json",
+            Goods::Dictionaries => "https://github.com/kyrenaios/diptych-texts/releases/latest/download/dictionaries.json",
+        }
+    }
+
+    fn format(self) -> i64 {
+        match self {
+            Goods::Texts => texts::FORMAT,
+            Goods::Dictionaries => dictionary::FORMAT,
+        }
+    }
+
+    /// Whether this is such a file, and with `whole` whether all of it is
+    /// there.
+    pub fn check(self, file: &Path, whole: bool) -> Result<(), String> {
+        match self {
+            Goods::Texts => Texts::open(file).and_then(|t| if whole { t.check() } else { Ok(()) }),
+            Goods::Dictionaries => Dictionary::open_packed(file).and_then(|d| if whole { d.check() } else { Ok(()) }),
+        }
+    }
+}
+
 /// So many failures in a row, without anything new between them.
 const TRIES: u32 = 6;
 
-/// A file of the texts that can be fetched.
+/// A file that can be fetched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     pub format: i64,
@@ -72,17 +104,17 @@ fn agent() -> ureq::Agent {
 }
 
 /// What the latest file is.
-pub fn latest(url: &str) -> Result<Release, Trouble> {
+pub fn latest(goods: Goods, url: &str) -> Result<Release, Trouble> {
     let mut answer = agent().get(url).call().map_err(|e| Trouble::Offline(e.to_string()))?;
     match answer.status().as_u16() {
         200 => {}
-        404 => return Err(Trouble::Failed("There is no file of the texts to download yet.".into())),
+        404 => return Err(Trouble::Failed("There is nothing to download yet.".into())),
         code => return Err(Trouble::Offline(format!("The server answered with HTTP {code}."))),
     }
     let text = answer.body_mut().with_config().limit(1 << 16).read_to_string().map_err(|e| Trouble::Offline(e.to_string()))?;
-    let release = Release::parse(&text).ok_or_else(|| Trouble::Failed("What the server says about the texts cannot be read.".into()))?;
-    if release.format != FORMAT {
-        return Err(Trouble::Failed("The latest texts need a newer version of Diptych.".into()));
+    let release = Release::parse(&text).ok_or_else(|| Trouble::Failed("What the server says about the file cannot be read.".into()))?;
+    if release.format != goods.format() {
+        return Err(Trouble::Failed("The latest file needs a newer version of Diptych.".into()));
     }
     Ok(release)
 }
@@ -114,8 +146,8 @@ pub fn discard(to: &Path) {
 
 /// Fetch a release, and put it at `to` once it is whole and checked. `say` is
 /// told how much is there.
-pub fn download(release: &Release, to: &Path, say: &dyn Fn(u64), stop: &AtomicBool) -> Result<(), Trouble> {
-    let failed = |e: std::io::Error| Trouble::Failed(format!("The texts could not be kept: {e}"));
+pub fn download(goods: Goods, release: &Release, to: &Path, say: &dyn Fn(u64), stop: &AtomicBool) -> Result<(), Trouble> {
+    let failed = |e: std::io::Error| Trouble::Failed(format!("The file could not be kept: {e}"));
     if begun(release, to) == 0 {
         discard(to);
         if let Some(folder) = to.parent() {
@@ -155,7 +187,7 @@ pub fn download(release: &Release, to: &Path, say: &dyn Fn(u64), stop: &AtomicBo
         discard(to);
         return Err(Trouble::Failed("The file came with mistakes in it. Please download it again.".into()));
     }
-    settle(&part(to), to)?;
+    settle(goods, &part(to), to)?;
     let _ = std::fs::remove_file(label(to));
     Ok(())
 }
@@ -187,7 +219,7 @@ fn piece(agent: &ureq::Agent, release: &Release, out: &mut File, there: &mut u64
         if n == 0 {
             break;
         }
-        out.write_all(&chunk[..n]).map_err(|e| Trouble::Failed(format!("The texts could not be kept: {e}")))?;
+        out.write_all(&chunk[..n]).map_err(|e| Trouble::Failed(format!("The file could not be kept: {e}")))?;
         *there += n as u64;
         say(*there);
     }
@@ -212,17 +244,17 @@ pub fn sum(file: &Path, stop: &AtomicBool) -> Result<String, Trouble> {
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Put a file that is whole in its place, if it is one of the texts.
-pub fn settle(from: &Path, to: &Path) -> Result<(), Trouble> {
-    Texts::open(from).and_then(|t| t.check()).map_err(Trouble::Failed)?;
-    std::fs::rename(from, to).map_err(|e| Trouble::Failed(format!("The texts could not be kept: {e}")))
+/// Put a file that is whole in its place, if it is what it should be.
+pub fn settle(goods: Goods, from: &Path, to: &Path) -> Result<(), Trouble> {
+    goods.check(from, true).map_err(Trouble::Failed)?;
+    std::fs::rename(from, to).map_err(|e| Trouble::Failed(format!("The file could not be kept: {e}")))
 }
 
 /// Take a copy of a file that the reader has.
-pub fn import(from: &Path, to: &Path, say: &dyn Fn(u64), stop: &AtomicBool) -> Result<(), Trouble> {
+pub fn import(goods: Goods, from: &Path, to: &Path, say: &dyn Fn(u64), stop: &AtomicBool) -> Result<(), Trouble> {
     let failed = |e: std::io::Error| Trouble::Failed(format!("The file could not be copied: {e}"));
     // First of all, before it takes any time
-    Texts::open(from).map_err(Trouble::Failed)?;
+    goods.check(from, false).map_err(Trouble::Failed)?;
     if let Some(folder) = to.parent() {
         std::fs::create_dir_all(folder).map_err(failed)?;
     }
@@ -243,7 +275,7 @@ pub fn import(from: &Path, to: &Path, say: &dyn Fn(u64), stop: &AtomicBool) -> R
             say(there);
         }
         output.sync_all().map_err(failed)?;
-        settle(&copy, to)
+        settle(goods, &copy, to)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&copy);
@@ -254,7 +286,8 @@ pub fn import(from: &Path, to: &Path, say: &dyn Fn(u64), stop: &AtomicBool) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::texts::{KIND, SCHEMA};
+    use crate::packed;
+    use crate::texts::{FORMAT, KIND, SCHEMA};
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
@@ -268,7 +301,7 @@ mod tests {
     /// An empty file of texts, and padding to have something to send.
     fn texts(path: &Path) -> Vec<u8> {
         let db = rusqlite::Connection::open(path).unwrap();
-        db.execute_batch(&format!("PRAGMA application_id = {KIND}; PRAGMA user_version = {FORMAT}; {SCHEMA}")).unwrap();
+        db.execute_batch(&format!("PRAGMA application_id = {KIND}; PRAGMA user_version = {FORMAT}; {}{SCHEMA}", packed::SCHEMA)).unwrap();
         db.execute("INSERT INTO dictionaries VALUES (1, randomblob(700000))", []).unwrap();
         drop(db);
         std::fs::read(path).unwrap()
@@ -312,7 +345,7 @@ mod tests {
         let (url, asked) = serve(body.clone(), 300_000, true);
         let to = dir.join("texts.sqlite");
         let release = release(url, &body);
-        download(&release, &to, &|_| {}, &AtomicBool::new(false)).unwrap();
+        download(Goods::Texts, &release, &to, &|_| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(std::fs::read(&to).unwrap(), body);
         let asked: Vec<u64> = asked.lock().unwrap().iter().map(|a| a.parse().unwrap()).collect();
         assert!(asked.len() >= 3 && asked.windows(2).all(|w| w[0] < w[1]), "{asked:?}");
@@ -329,12 +362,12 @@ mod tests {
         let release = release(url, &body);
         let stop = AtomicBool::new(false);
         let say = |there| stop.store(there > 200_000, Ordering::Relaxed);
-        assert_eq!(download(&release, &to, &say, &stop), Err(Trouble::Stopped));
+        assert_eq!(download(Goods::Texts, &release, &to, &say, &stop), Err(Trouble::Stopped));
         let there = begun(&release, &to);
         assert!(there > 200_000 && there < release.size);
         // Another file does not go on from this one
         assert_eq!(begun(&Release { sha256: "0".repeat(64), ..release.clone() }, &to), 0);
-        download(&release, &to, &|_| {}, &AtomicBool::new(false)).unwrap();
+        download(Goods::Texts, &release, &to, &|_| {}, &AtomicBool::new(false)).unwrap();
         assert_eq!(*asked.lock().unwrap(), ["0".to_string(), there.to_string()]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -348,16 +381,16 @@ mod tests {
         let mut release = release(url, &body);
         std::fs::write(label(&to), &release.sha256).unwrap();
         std::fs::write(part(&to), "something else").unwrap();
-        download(&release, &to, &|_| {}, &AtomicBool::new(false)).unwrap();
+        download(Goods::Texts, &release, &to, &|_| {}, &AtomicBool::new(false)).unwrap();
         std::fs::remove_file(&to).unwrap();
         release.sha256 = "0".repeat(64);
-        assert!(matches!(download(&release, &to, &|_| {}, &AtomicBool::new(false)), Err(Trouble::Failed(_))));
+        assert!(matches!(download(Goods::Texts, &release, &to, &|_| {}, &AtomicBool::new(false)), Err(Trouble::Failed(_))));
         assert!(!to.exists() && !part(&to).exists());
         // A file by hand
-        import(&dir.join("made.sqlite"), &to, &|_| {}, &AtomicBool::new(false)).unwrap();
+        import(Goods::Texts, &dir.join("made.sqlite"), &to, &|_| {}, &AtomicBool::new(false)).unwrap();
         assert!(to.exists());
         std::fs::write(dir.join("other"), "x").unwrap();
-        assert!(import(&dir.join("other"), &to, &|_| {}, &AtomicBool::new(false)).is_err());
+        assert!(import(Goods::Texts, &dir.join("other"), &to, &|_| {}, &AtomicBool::new(false)).is_err());
         assert!(to.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }

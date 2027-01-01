@@ -2,6 +2,7 @@
 //! what every inflected form is a form of. The data are Perseus's, as P. J.
 //! Heslin prepared them for Diogenes.
 
+use crate::packed::{PART, Packed};
 use crate::spans::{Span, Style, push};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use std::collections::HashMap;
@@ -40,8 +41,54 @@ pub struct Sense {
     pub spans: Vec<Span>,
 }
 
+/// The same data in two files: a plain one that the desktop makes for itself,
+/// and a packed one to download, a tenth of its size.
+enum Data {
+    Plain(Connection),
+    Packed(Packed),
+}
+
 pub struct Dictionary {
-    db: Connection,
+    data: Data,
+}
+
+/// In the header of the packed file.
+pub const KIND: i64 = 0x4469_4478;
+pub const FORMAT: i64 = 1;
+
+/// With that of [`packed`](crate::packed). The forms lie in the order of their
+/// letters, whatever the accents; `first` is the first of a block, and those of
+/// the same letters are all in the same.
+pub const SCHEMA: &str = "
+    CREATE TABLE entries (lang TEXT NOT NULL, id INTEGER NOT NULL, head TEXT NOT NULL, bare TEXT NOT NULL,
+        brief INTEGER NOT NULL, block INTEGER NOT NULL, place INTEGER NOT NULL, PRIMARY KEY (lang, id)) WITHOUT ROWID;
+    CREATE INDEX by_head ON entries (bare, lang);
+    CREATE TABLE forms (lang TEXT NOT NULL, first TEXT NOT NULL, block INTEGER NOT NULL, PRIMARY KEY (lang, first)) WITHOUT ROWID;
+";
+
+/// Between the analyses of a form, and between their fields.
+const ANALYSIS: char = '\u{1e}';
+const FIELD: char = '\u{1f}';
+
+/// A form and its analyses, as the packed file has them.
+pub fn write_form(key: &str, line: &str) -> String {
+    let mut out = String::from(key);
+    for (entry, gloss, parse) in analyses(line) {
+        out.extend([ANALYSIS.to_string(), entry.to_string(), FIELD.to_string(), gloss.into(), FIELD.to_string(), parse.into()]);
+    }
+    out
+}
+
+/// (entry, gloss, parse)
+type Analysis = (i64, String, String);
+
+fn read_form(form: &str) -> Option<(&str, Vec<Analysis>)> {
+    let (key, rest) = form.split_once(ANALYSIS).unwrap_or((form, ""));
+    let one = |a: &str| {
+        let mut fields = a.split(FIELD);
+        Some((fields.next()?.parse().ok()?, fields.next()?.into(), fields.next()?.into()))
+    };
+    Some((key, rest.split(ANALYSIS).filter_map(one).collect()))
 }
 
 /// The Beta Code of a word: small letters, each followed by its breathing,
@@ -102,7 +149,7 @@ fn plain_beta(code: &str) -> String {
     out
 }
 
-fn letters(key: &str) -> String {
+pub fn letters(key: &str) -> String {
     key.chars().filter(|c| c.is_alphabetic()).collect()
 }
 
@@ -133,19 +180,34 @@ pub fn word(selection: &str) -> Option<String> {
 impl Dictionary {
     pub fn open(path: &Path) -> Option<Dictionary> {
         let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-        Some(Dictionary { db })
+        Some(Dictionary { data: Data::Plain(db) })
     }
 
-    pub fn find(&self, word: &str, is_greek: bool) -> rusqlite::Result<Found> {
+    /// Open the file to download. An error says why it cannot be read.
+    pub fn open_packed(path: &Path) -> Result<Dictionary, String> {
+        Ok(Dictionary { data: Data::Packed(Packed::open(path, KIND, FORMAT, "dictionaries")?) })
+    }
+
+    /// Whether the file is whole.
+    pub fn check(&self) -> Result<(), String> {
+        if let Data::Packed(file) = &self.data { file.check() } else { Ok(()) }
+    }
+
+    /// What is said about the file, such as the day it was made.
+    pub fn about(&self, key: &str) -> Option<String> {
+        if let Data::Packed(file) = &self.data { file.about(key) } else { None }
+    }
+
+    pub fn find(&self, word: &str, is_greek: bool) -> Result<Found, String> {
         if !is_greek {
             let key = latin(word);
-            let found = self.forms("la", "key", &key)?;
+            let found = self.forms("la", true, &key)?;
             if !found.is_empty() {
                 return Ok(Found { lemmas: found, loosely: false });
             }
             for ending in ["que", "ue", "ne"] {
                 if let Some(stem) = key.strip_suffix(ending) {
-                    let lemmas = self.forms("la", "key", stem)?;
+                    let lemmas = self.forms("la", true, stem)?;
                     if !lemmas.is_empty() {
                         return Ok(Found { lemmas, loosely: false });
                     }
@@ -162,76 +224,122 @@ impl Dictionary {
             keys.push(format!("{}{}", &key[..at], &key[at + 1..]));
         }
         for key in &keys {
-            let lemmas = self.forms("grc", "key", key)?;
+            let lemmas = self.forms("grc", true, key)?;
             if !lemmas.is_empty() {
                 return Ok(Found { lemmas, loosely: false });
             }
         }
         let bare = letters(&key);
-        let mut lemmas = self.forms("grc", "bare", &bare)?;
+        let mut lemmas = self.forms("grc", false, &bare)?;
         if lemmas.is_empty() {
             lemmas = self.heads("grc", &bare)?;
         }
         Ok(Found { lemmas, loosely: true })
     }
 
-    fn forms(&self, lang: &str, column: &str, key: &str) -> rusqlite::Result<Vec<Lemma>> {
+    /// The analyses of the forms with this key, or else with these letters.
+    fn rows(&self, lang: &str, exact: bool, key: &str) -> Result<Vec<Analysis>, String> {
+        let text = |e: rusqlite::Error| e.to_string();
+        match &self.data {
+            Data::Plain(db) => {
+                let column = if exact { "key" } else { "bare" };
+                let mut query =
+                    db.prepare_cached(&format!("SELECT analyses FROM forms WHERE lang = ?1 AND {column} = ?2 LIMIT 12")).map_err(text)?;
+                let rows = query.query_map([lang, key], |r| r.get::<_, String>(0)).map_err(text)?;
+                let mut out = Vec::new();
+                for row in rows {
+                    out.extend(analyses(&row.map_err(text)?).map(|(entry, gloss, parse)| (entry, gloss.to_string(), parse.to_string())));
+                }
+                Ok(out)
+            }
+            Data::Packed(file) => {
+                let bare = if exact && lang == "grc" { letters(key) } else { key.into() };
+                let mut query =
+                    file.db.prepare_cached("SELECT block FROM forms WHERE lang = ?1 AND first <= ?2 ORDER BY first DESC LIMIT 1").map_err(text)?;
+                let block = query.query_row([lang, &bare], |r| r.get(0)).optional().map_err(text)?;
+                let Some(block) = block else { return Ok(Vec::new()) };
+                let forms = file.unpack(block)?;
+                let wanted = |form: &&str| {
+                    let end = form.find(ANALYSIS).unwrap_or(form.len());
+                    if exact { form[..end] == *key } else { letters(&form[..end]) == bare }
+                };
+                Ok(forms.split(PART).filter(wanted).take(12).filter_map(read_form).flat_map(|(_, all)| all).collect())
+            }
+        }
+    }
+
+    /// The words that the form with this very key may come from.
+    pub fn keyed(&self, lang: &str, key: &str) -> Result<Vec<Lemma>, String> {
+        self.forms(lang, true, key)
+    }
+
+    fn forms(&self, lang: &str, exact: bool, key: &str) -> Result<Vec<Lemma>, String> {
         if key.is_empty() {
             return Ok(Vec::new());
         }
-        let mut query = self
-            .db
-            .prepare_cached(&format!("SELECT analyses FROM forms WHERE lang = ?1 AND {column} = ?2 LIMIT 12"))?;
-        let rows = query.query_map([lang, key], |r| r.get::<_, String>(0))?;
-        let mut lemmas: Vec<Lemma> = Vec::new();
-        for row in rows {
-            for (entry, gloss, parse) in analyses(&row?) {
-                let at = match lemmas.iter().position(|l| l.entry == entry) {
-                    Some(at) => at,
-                    None => {
-                        let Some(head) = self.head(lang, entry)? else { continue };
-                        lemmas.push(Lemma { entry, head, gloss: gloss.into(), parses: Vec::new() });
-                        lemmas.len() - 1
-                    }
-                };
-                if !parse.is_empty() && !lemmas[at].parses.iter().any(|p| p == parse) {
-                    lemmas[at].parses.push(parse.into());
+        let mut lemmas: Vec<(bool, Lemma)> = Vec::new();
+        for (entry, gloss, parse) in self.rows(lang, exact, key)? {
+            let at = match lemmas.iter().position(|(_, l)| l.entry == entry) {
+                Some(at) => at,
+                None => {
+                    let Some((head, brief)) = self.head(lang, entry)? else { continue };
+                    lemmas.push((brief, Lemma { entry, head, gloss, parses: Vec::new() }));
+                    lemmas.len() - 1
                 }
+            };
+            let parses = &mut lemmas[at].1.parses;
+            if !parse.is_empty() && !parses.contains(&parse) {
+                parses.push(parse);
             }
         }
         // Entries that only refer to another ("v. divitiae init.") go last
-        let mut brief = self.db.prepare_cached("SELECT length(xml) < 350 FROM entries WHERE lang = ?1 AND id = ?2")?;
-        let mut ranked = Vec::new();
-        for lemma in lemmas {
-            ranked.push((brief.query_row(params![lang, lemma.entry], |r| r.get::<_, bool>(0))?, lemma));
-        }
-        ranked.sort_by_key(|(brief, _)| *brief);
-        Ok(ranked.into_iter().map(|(_, lemma)| lemma).collect())
+        lemmas.sort_by_key(|(brief, _)| *brief);
+        Ok(lemmas.into_iter().map(|(_, lemma)| lemma).collect())
     }
 
-    fn head(&self, lang: &str, entry: i64) -> rusqlite::Result<Option<String>> {
-        self.db
-            .prepare_cached("SELECT head FROM entries WHERE lang = ?1 AND id = ?2")?
-            .query_row(params![lang, entry], |r| r.get(0))
-            .optional()
+    /// The headword of an entry, and whether the entry is brief.
+    fn head(&self, lang: &str, entry: i64) -> Result<Option<(String, bool)>, String> {
+        let (db, brief) = match &self.data {
+            Data::Plain(db) => (db, "length(xml) < 350"),
+            Data::Packed(file) => (&file.db, "brief"),
+        };
+        db.prepare_cached(&format!("SELECT head, {brief} FROM entries WHERE lang = ?1 AND id = ?2"))
+            .and_then(|mut q| q.query_row(params![lang, entry], |r| Ok((r.get(0)?, r.get(1)?))).optional())
+            .map_err(|e| e.to_string())
     }
 
     /// The entries under this very word.
-    fn heads(&self, lang: &str, bare: &str) -> rusqlite::Result<Vec<Lemma>> {
-        self.db
-            .prepare_cached("SELECT id, head FROM entries WHERE lang = ?1 AND bare = ?2 AND bare <> '' LIMIT 6")?
-            .query_map([lang, bare], |r| {
-                Ok(Lemma { entry: r.get(0)?, head: r.get(1)?, gloss: String::new(), parses: Vec::new() })
-            })?
-            .collect()
+    fn heads(&self, lang: &str, bare: &str) -> Result<Vec<Lemma>, String> {
+        let db = match &self.data {
+            Data::Plain(db) => db,
+            Data::Packed(file) => &file.db,
+        };
+        db.prepare_cached("SELECT id, head FROM entries WHERE lang = ?1 AND bare = ?2 AND bare <> '' ORDER BY id LIMIT 6")
+            .and_then(|mut q| {
+                q.query_map([lang, bare], |r| Ok(Lemma { entry: r.get(0)?, head: r.get(1)?, gloss: String::new(), parses: Vec::new() }))?.collect()
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    fn xml(&self, lang: &str, entry: i64) -> Result<String, String> {
+        match &self.data {
+            Data::Plain(db) => {
+                db.query_row("SELECT xml FROM entries WHERE lang = ?1 AND id = ?2", params![lang, entry], |r| r.get(0)).map_err(|e| e.to_string())
+            }
+            Data::Packed(file) => {
+                let (block, place) = file
+                    .db
+                    .query_row("SELECT block, place FROM entries WHERE lang = ?1 AND id = ?2", params![lang, entry], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .map_err(|e| e.to_string())?;
+                file.part(block, place)
+            }
+        }
     }
 
     /// The text of an entry.
     pub fn entry(&self, is_greek: bool, entry: i64) -> Vec<Sense> {
         let lang = if is_greek { "grc" } else { "la" };
-        let xml: Result<String, _> =
-            self.db.query_row("SELECT xml FROM entries WHERE lang = ?1 AND id = ?2", params![lang, entry], |r| r.get(0));
-        xml.map(|xml| senses(&xml)).unwrap_or_default()
+        self.xml(lang, entry).map(|xml| senses(&xml)).unwrap_or_default()
     }
 }
 

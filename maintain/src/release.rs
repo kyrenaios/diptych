@@ -1,13 +1,18 @@
-//! Makes the file of the texts that readers download, from the pages that
-//! `diptych-sync` has fetched: diptych-release PAGES FOLDER
+//! Makes the files that readers download: that of the texts, from the pages that
+//! `diptych-sync` has fetched, and that of the dictionaries for the phone.
+//!
+//!     diptych-release texts PAGES FOLDER [AUTHOR]
+//!     diptych-release dictionaries DICTIONARY FOLDER
 //!
 //! It holds the extracted texts, not the pages. Each passage is read back and
 //! compared with its page before the file is given its name.
 
+mod lexicon;
+
 use diptych_core::fetch::{self, Release};
 use diptych_core::page::{Author, Page};
 use diptych_core::texts::{self, FORMAT, KIND, SCHEMA, Texts};
-use diptych_core::{html, store};
+use diptych_core::{html, packed, store};
 use rusqlite::{Connection, OpenFlags, params};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -50,8 +55,25 @@ struct Work {
 
 fn main() -> Any<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [pages, folder] = &args[..] else { return Err("usage: diptych-release PAGES FOLDER".into()) };
-    run(Path::new(pages), Path::new(folder))
+    match &args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["texts", pages, folder] => run(Path::new(pages), Path::new(folder), ""),
+        ["texts", pages, folder, author] => run(Path::new(pages), Path::new(folder), author),
+        ["dictionaries", file, folder] => lexicon::run(Path::new(file), Path::new(folder)),
+        _ => Err("usage: diptych-release texts PAGES FOLDER [AUTHOR], or diptych-release dictionaries DICTIONARY FOLDER".into()),
+    }
+}
+
+/// Say in `file` which file the apps are to fetch.
+fn announce(to: &Path, format: i64, made: &str, file: &str) -> Any<()> {
+    let name = to.file_name().and_then(|n| n.to_str()).ok_or("no name")?;
+    let release = Release {
+        format,
+        made: made.into(),
+        url: format!("{}/download/{made}/{name}", fetch::RELEASES),
+        size: std::fs::metadata(to)?.len(),
+        sha256: fetch::sum(to, &AtomicBool::new(false)).map_err(|e| e.to_string())?,
+    };
+    Ok(std::fs::write(to.with_file_name(file), release.to_json())?)
 }
 
 fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -141,14 +163,17 @@ fn blocks(work: &Work) -> Vec<&[Passage]> {
 
 /// A dictionary from passages spread over all the works of a language.
 fn dictionary(works: &[Work], greek: bool) -> Any<Vec<u8>> {
-    let all: Vec<&str> = works.iter().filter(|w| w.greek == greek).flat_map(|w| &w.passages).map(|p| p.kept.as_str()).collect();
+    // Works of one language only still need two
+    let any = works.iter().any(|w| w.greek == greek);
+    let all: Vec<&str> = works.iter().filter(|w| !any || w.greek == greek).flat_map(|w| &w.passages).map(|p| p.kept.as_str()).collect();
     let size: usize = all.iter().map(|t| t.len()).sum();
     let step = (size / SAMPLE).max(1);
     let samples: Vec<&str> = all.into_iter().step_by(step).collect();
-    Ok(zstd::dict::from_samples(&samples, DICTIONARY)?)
+    Ok(zstd::dict::from_samples(&samples, DICTIONARY.min(size / 100))?)
 }
 
-fn run(pages: &Path, folder: &Path) -> Any<()> {
+/// `author` is the number of one whose works alone are wanted, such as tlg0012.
+fn run(pages: &Path, folder: &Path, author: &str) -> Any<()> {
     let db = open(pages)?;
     let left: i64 = db.query_row("SELECT count(*) FROM pages WHERE status IN (0, 3)", [], |r| r.get(0))?;
     if left > 0 {
@@ -156,10 +181,14 @@ fn run(pages: &Path, folder: &Path) -> Any<()> {
     }
     let urns: Vec<String> =
         db.prepare("SELECT work FROM pages WHERE kind = 'read' AND status = 1 GROUP BY work ORDER BY min(id)")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let of = |work: &str| author.is_empty() || work.split(':').next_back().is_some_and(|w| w.split('.').next() == Some(author));
+    let urns: Vec<String> = urns.into_iter().filter(|u| of(u)).collect();
     println!("Reading {} works…", urns.len());
     let works = each(&urns, || Ok(open(pages)?), |db, urn| read_work(db, urn))?;
     let authors: Vec<i64> = db.prepare("SELECT id FROM pages WHERE kind = 'author' AND status = 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let mut authors = each(&authors, || Ok(open(pages)?), |db, id| Author::parse(&html(db, *id)?).ok_or_else(|| format!("author {id}: cannot be read").into()))?;
+    authors.iter_mut().for_each(|a| a.works.retain(|w| of(&w.id)));
+    authors.retain(|a| !a.works.is_empty());
     authors.sort_by_key(|a| a.name.to_lowercase());
 
     println!("Making the dictionaries…");
@@ -171,19 +200,19 @@ fn run(pages: &Path, folder: &Path) -> Any<()> {
 
     println!("Compressing…");
     let date: String = db.query_row("SELECT date('now')", [], |r| r.get(0))?;
-    let to = folder.join(format!("diptych-texts-{date}.sqlite"));
+    let to = folder.join(if author.is_empty() { format!("diptych-texts-{date}.sqlite") } else { format!("{author}.sqlite") });
     let part = to.with_extension("part");
     std::fs::create_dir_all(folder)?;
     let _ = std::fs::remove_file(&part);
     let all: Vec<(usize, &[Passage])> = works.iter().enumerate().flat_map(|(w, work)| blocks(work).into_iter().map(move |b| (w, b))).collect();
     let packed = each(&all, || Ok(Connection::open_in_memory()?), |_, (w, passages)| {
-        let whole = texts::block(passages.iter().map(|p| p.kept.as_str()));
+        let whole = packed::block(passages.iter().map(|p| p.kept.as_str()));
         let bytes = Compressor::with_dictionary(LEVEL, &dictionaries[works[*w].greek as usize])?.compress(whole.as_bytes())?;
         Ok((whole.len(), bytes))
     })?;
 
     let mut out = Connection::open(&part)?;
-    out.execute_batch(&format!("PRAGMA page_size = 4096; PRAGMA journal_mode = OFF; PRAGMA application_id = {KIND}; PRAGMA user_version = {FORMAT}; {SCHEMA}"))?;
+    out.execute_batch(&format!("PRAGMA page_size = 4096; PRAGMA journal_mode = OFF; PRAGMA application_id = {KIND}; PRAGMA user_version = {FORMAT}; {}{SCHEMA}", packed::SCHEMA))?;
     let tx = out.transaction()?;
     for (key, value) in [("made", date.as_str()), ("licence", LICENCE), ("credits", CREDITS), ("source", "https://reader.humanitext.ai/")] {
         tx.execute("INSERT INTO about VALUES (?1, ?2)", [key, value])?;
@@ -226,15 +255,9 @@ fn run(pages: &Path, folder: &Path) -> Any<()> {
         return Err(format!("{wrong} passages do not read back").into());
     }
     std::fs::rename(&part, &to)?;
-    let name = to.file_name().and_then(|n| n.to_str()).ok_or("no name")?;
-    let release = Release {
-        format: FORMAT,
-        made: date.clone(),
-        url: format!("{}/download/{date}/{name}", fetch::RELEASES),
-        size: std::fs::metadata(&to)?.len(),
-        sha256: fetch::sum(&to, &AtomicBool::new(false)).map_err(|e| e.to_string())?,
-    };
-    std::fs::write(folder.join("texts.json"), release.to_json())?;
+    if author.is_empty() {
+        announce(&to, FORMAT, &date, "texts.json")?;
+    }
     let kept: usize = works.iter().flat_map(|w| &w.passages).map(|p| p.kept.len()).sum();
     println!(
         "{}: {:.1} MB, from {:.1} MB of text; {} passages in {} blocks, {} works, {} authors; {missing} works on the shelves have no English text",

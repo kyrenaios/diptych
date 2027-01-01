@@ -7,6 +7,7 @@ pub mod fetch;
 #[cfg(feature = "html")]
 pub mod html;
 pub mod notes;
+pub mod packed;
 pub mod page;
 pub mod spans;
 #[cfg(feature = "html")]

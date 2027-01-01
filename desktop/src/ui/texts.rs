@@ -4,7 +4,7 @@
 use super::Ui;
 use adw::prelude::*;
 use diptych::library::{self, Library};
-use diptych_core::fetch::{self, LATEST, Release, Trouble};
+use diptych_core::fetch::{self, Goods, Release, Trouble};
 use diptych_core::store;
 use gtk::{gio, glib};
 use std::cell::{Cell, RefCell};
@@ -154,7 +154,7 @@ fn run(
 
 /// Where the latest file is announced: elsewhere for a test.
 fn latest() -> String {
-    std::env::var("DIPTYCH_TEXTS").unwrap_or_else(|_| LATEST.into())
+    std::env::var("DIPTYCH_TEXTS").unwrap_or_else(|_| Goods::Texts.latest().into())
 }
 
 /// Download the latest texts, or go on with it.
@@ -164,12 +164,12 @@ pub fn get(ui: &Rc<Ui>) {
         ui,
         "Downloading…",
         move |news, stop| {
-            let release: Release = fetch::latest(&latest())?;
+            let release: Release = fetch::latest(Goods::Texts, &latest())?;
             if made.is_some_and(|made| made >= release.made) {
                 return Ok(false);
             }
             news.whole.store(release.size, Ordering::Relaxed);
-            fetch::download(&release, &library::path(), &|there| news.there.store(there, Ordering::Relaxed), stop)?;
+            fetch::download(Goods::Texts, &release, &library::path(), &|there| news.there.store(there, Ordering::Relaxed), stop)?;
             Ok(true)
         },
         |ui, done| match done {
@@ -205,7 +205,7 @@ fn import(ui: &Rc<Ui>, file: PathBuf) {
         "Copying…",
         move |news, stop| {
             news.whole.store(std::fs::metadata(&file).map_or(0, |m| m.len()), Ordering::Relaxed);
-            fetch::import(&file, &library::path(), &|there| news.there.store(there, Ordering::Relaxed), stop)?;
+            fetch::import(Goods::Texts, &file, &library::path(), &|there| news.there.store(there, Ordering::Relaxed), stop)?;
             fetch::discard(&library::path());
             Ok(true)
         },

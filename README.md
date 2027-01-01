@@ -115,5 +115,7 @@ the dictionary entry from Perseus and Logeion.
 - `cargo run --release -p diptych-maintain --bin diptych-sync` fetches the pages
   of the Humanitext Reader that are new or changed, at most two a second. Only
   the maintainer needs to: please do not run it to get the texts.
-- `diptych-release PAGES FOLDER` makes the file from them, and the `texts.json`
-  that the apps look at. Both go into a release named by its date.
+- `diptych-release texts PAGES FOLDER` makes the file from them, and the
+  `texts.json` that the apps look at. `diptych-release dictionaries` does the
+  same with the dictionaries, for the phone. All go into a release named by its
+  date.

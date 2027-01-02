@@ -17,6 +17,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -73,7 +76,12 @@ fun ShelvesScreen(desk: Desk) {
             if (found != null) {
                 if (found.isEmpty()) item { Text("Nothing by that name.", Modifier.padding(16.dp)) }
                 for ((author, works) in found) {
-                    item { Label(author.name) }
+                    item {
+                        Row(Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Medallion(desk.motifs.of(author.name), author.greek, 40.dp)
+                            Text(author.name, Modifier.padding(start = 12.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
                     items(works) { WorkRow(desk, it) }
                 }
                 return@LazyColumn
@@ -160,11 +168,20 @@ private fun Star(favourite: Boolean, onStar: () -> Unit) = IconButton(onStar) {
     Icon(if (favourite) Icons.starred else Icons.star, if (favourite) "Not a favourite" else "Favourite", tint = MaterialTheme.colorScheme.primary)
 }
 
+/** The titles that a summary has between asterisks, in italics. */
+fun slanted(text: String) = buildAnnotatedString {
+    text.split(Regex("\\*+")).let { parts ->
+        // An asterisk without its fellow is one that is meant
+        if (parts.size % 2 == 0) append(text)
+        else parts.forEachIndexed { i, part -> if (i % 2 == 0) append(part) else withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(part) } }
+    }
+}
+
 @Composable
 private fun WorkRow(desk: Desk, work: Work, about: String = work.summary, under: Boolean = false) = ListItem(
     { Text(work.title, style = MaterialTheme.typography.titleSmall) },
     Modifier.clickable { desk.listed = work; desk.screens.add(Screen.Work) }.padding(start = if (under) 60.dp else 0.dp),
-    supportingContent = if (about.isEmpty()) null else ({ Text(about, maxLines = 2, overflow = TextOverflow.Ellipsis) }),
+    supportingContent = if (about.isEmpty()) null else ({ Text(slanted(about), maxLines = 2, overflow = TextOverflow.Ellipsis) }),
 )
 
 /** The passages of a work. */
@@ -190,7 +207,7 @@ fun WorkScreen(desk: Desk) {
                     Button({ desk.openFrom(work.id, null) }, Modifier.padding(top = 22.dp).widthIn(min = 260.dp).height(52.dp), colors = ButtonDefaults.buttonColors(Vase.clay, Vase.glaze)) { Text("Read from the beginning") }
                     var whole by rememberSaveable { mutableStateOf(false) }
                     if (work.summary.isNotEmpty()) Text(
-                        work.summary,
+                        remember(work) { slanted(work.summary) },
                         Modifier.widthIn(max = 620.dp).padding(vertical = 18.dp).clickable(onClickLabel = if (whole) "Show less" else "Show all") { whole = !whole }.animateContentSize(),
                         fontFamily = Serif, fontSize = 18.sp, lineHeight = 26.sp, maxLines = if (whole) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
                     ) else Spacer(Modifier.height(18.dp))

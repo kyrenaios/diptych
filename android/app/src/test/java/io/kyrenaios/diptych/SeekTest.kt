@@ -9,6 +9,14 @@ class SeekTest {
     private val names = listOf("1.1-1.69", "1.70-1.137", "1.138-1.203", "2.1-2.75", "10.1-10.50")
 
     @Test
+    fun titlesInASummaryAreItalic() {
+        val text = slanted("*De Rerum Natura* (*On the Nature of Things*) is")
+        org.junit.Assert.assertEquals("De Rerum Natura (On the Nature of Things) is", text.text)
+        org.junit.Assert.assertEquals(listOf(0 to 15, 17 to 40), text.spanStyles.map { it.start to it.end })
+        org.junit.Assert.assertEquals("2 * 3", slanted("2 * 3").text)
+    }
+
+    @Test
     fun aReferenceIsInThePassageThatBeginsBeforeIt() {
         assertEquals("1.1-1.69", seek(names, "1.5"))
         assertEquals("1.70-1.137", seek(names, "1.70"))

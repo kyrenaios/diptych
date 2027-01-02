@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
@@ -31,6 +35,21 @@ val Letters = Typography().run {
         headlineLarge = serif(36, 42), headlineMedium = serif(32, 38), headlineSmall = serif(28, 34),
         titleLarge = serif(25, 30), titleMedium = serif(21, 27), titleSmall = serif(18, 24),
     )
+}
+
+/** The title of a work in capitals, as large as its length and its longest word allow. */
+@Composable
+fun Heading(title: String, face: FontFamily, largest: Int) = BoxWithConstraints(Modifier.padding(top = 6.dp, bottom = 14.dp)) {
+    val words = title.uppercase(java.util.Locale.ROOT)
+    fun style(size: Float) = TextStyle(fontFamily = face, fontSize = size.sp, lineHeight = (size * 1.2f).sp, letterSpacing = 1.5.sp, textAlign = TextAlign.Center)
+    val measurer = rememberTextMeasurer()
+    val room = constraints.maxWidth
+    val size = remember(words, face, largest, room, LocalDensity.current) {
+        var size = when { words.length > 40 -> 23f; words.length > 18 -> 29f; else -> largest.toFloat() }
+        while (size > 12 && words.split(' ').any { measurer.measure(it, style(size), softWrap = false).size.width > room }) size -= 1
+        size
+    }
+    Text(words, style = style(size))
 }
 
 /** A meander between two rules, as around the neck of a vase. */

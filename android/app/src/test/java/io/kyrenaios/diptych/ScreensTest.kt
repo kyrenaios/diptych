@@ -1,5 +1,8 @@
 package io.kyrenaios.diptych
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.width
+import androidx.activity.compose.setContent
 import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -47,6 +50,17 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Next passage").performClick()
         rule.waitUntil(5000) { desk.reading!!.name == "1.70-1.137" }
         shoot("next")
+    }
+
+    @Test
+    fun aLongWordInATitleIsNotBroken() {
+        rule.runOnUiThread {
+            rule.activity.setContent { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(260.dp)) { Heading("Metamorphoses", desk.faces.of(desk.settings.titleFace, Role.Title).family, 40) } }
+        }
+        val got = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        rule.onNodeWithText("METAMORPHOSES").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(got)
+        assertEquals(1, got[0].lineCount)
+        assertTrue(got[0].layoutInput.style.fontSize.value in 16f..39f)
     }
 
     @Test

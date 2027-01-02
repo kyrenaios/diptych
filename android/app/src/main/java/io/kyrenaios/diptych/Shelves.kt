@@ -185,11 +185,7 @@ fun WorkScreen(desk: Desk) {
                 Column(Modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (author != null) Medallion(desk.motifs.of(author.name), author.greek, 88.dp)
                     if (author != null) Text(author.name, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Serif, fontStyle = FontStyle.Italic, fontSize = 21.sp)
-                    val size = when { work.title.length > 40 -> 23; work.title.length > 18 -> 28; else -> 36 }
-                    Text(
-                        work.title.uppercase(java.util.Locale.ROOT), Modifier.padding(top = 6.dp, bottom = 14.dp),
-                        fontFamily = face, fontSize = size.sp, lineHeight = (size * 1.2f).sp, letterSpacing = 1.5.sp, textAlign = TextAlign.Center,
-                    )
+                    Heading(work.title, face, 36)
                     Ornament()
                     Button({ desk.openFrom(work.id, null) }, Modifier.padding(top = 22.dp).widthIn(min = 260.dp).height(52.dp), colors = ButtonDefaults.buttonColors(Vase.clay, Vase.glaze)) { Text("Read from the beginning") }
                     var whole by rememberSaveable { mutableStateOf(false) }

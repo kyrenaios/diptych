@@ -508,11 +508,7 @@ private fun Heading(reading: Reading, look: Look) {
     ) {
         val colours = MaterialTheme.colorScheme
         Text(reading.author, fontFamily = look.latin, fontSize = 21.sp, color = colours.onSurfaceVariant, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
-        val size = when { reading.title.length > 40 -> 23; reading.title.length > 18 -> 29; else -> 40 }
-        Text(
-            reading.title.uppercase(java.util.Locale.ROOT), Modifier.padding(top = 6.dp, bottom = 14.dp),
-            fontFamily = look.title, fontSize = size.sp, lineHeight = (size * 1.2f).sp, letterSpacing = 1.5.sp, textAlign = TextAlign.Center,
-        )
+        Heading(reading.title, look.title, 40)
         Ornament()
         Text(shownName(reading.name), Modifier.padding(top = 12.dp), fontFamily = look.latin, fontSize = 18.sp, color = colours.secondary)
     }

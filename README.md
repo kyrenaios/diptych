@@ -88,8 +88,27 @@ That is the file to back up: everything else can be downloaded again.
 
 ## Android
 
-`android/` holds an app for Android 9 and later, over the same core. To build
-it you need the Android SDK and NDK, a JDK, and the Rust targets
+<p>
+  <img src="android/screenshots/iliad.png" width="24%" alt="The Iliad line by line with its translation, and the meaning of ἄειδε">
+  <img src="android/screenshots/dictionary.png" width="24%" alt="The Apology in Greek only, with the dictionary open at κατηγόρων">
+  <img src="android/screenshots/library.png" width="24%" alt="The library, with a picture for every author">
+  <img src="android/screenshots/ovid.png" width="24%" alt="The page of Ovid's Metamorphoses">
+</p>
+
+`android/` holds an app for Android 9 and later, over the same core, with the
+look of Greek vases:
+
+- The original with its translation line by line, or the original alone: swipe
+  sideways to turn the page over to the translation
+- Tap a word for the dictionary, or hold it to see its meaning and select more
+- A picture for each of the 201 authors, black on clay for the Greeks and clay
+  on black for the Romans
+- Comes with Homer, and downloads the other texts in the background, or takes
+  them from a file
+- Questions to Gemini or Claude with your own API key
+- Typefaces of the Greek Font Society, or your own font files
+
+To build it you need the Android SDK and NDK, a JDK, and the Rust targets
 `aarch64-linux-android` and `x86_64-linux-android`. With `ANDROID_HOME` and
 `ANDROID_NDK_ROOT` set:
 

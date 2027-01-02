@@ -63,7 +63,7 @@ fun WelcomeScreen(desk: Desk) {
     val look = look(desk, true)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(painterResource(R.drawable.ic_leaves), null, Modifier.padding(top = 8.dp).size(168.dp))
+            Image(painterResource(R.drawable.ic_leaves_vase), null, Modifier.padding(top = 8.dp).size(168.dp))
             Text("μῆνιν ἄειδε", Modifier, fontFamily = look.original, fontSize = 40.sp, lineHeight = 52.sp)
             Text("Sing the anger", fontFamily = look.latin, fontSize = 24.sp, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Ornament(Modifier.padding(top = 18.dp))

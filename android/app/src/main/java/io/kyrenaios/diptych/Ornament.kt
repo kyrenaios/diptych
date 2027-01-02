@@ -1,21 +1,21 @@
 package io.kyrenaios.diptych
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -33,33 +33,38 @@ val Letters = Typography().run {
     )
 }
 
-/** A rule with a lozenge in the middle, as on a title page. */
+/** A meander between two rules, as around the neck of a vase. */
 @Composable
 fun Ornament(modifier: Modifier = Modifier) {
-    val colour = MaterialTheme.colorScheme.secondary
-    Canvas(modifier.width(132.dp).height(10.dp)) {
-        val (x, y) = center
-        val r = 3.5.dp.toPx()
-        val gap = 10.dp.toPx()
-        val thin = 1.dp.toPx()
-        drawLine(colour.copy(alpha = .55f), Offset(0f, y), Offset(x - gap, y), thin)
-        drawLine(colour.copy(alpha = .55f), Offset(x + gap, y), Offset(size.width, y), thin)
-        drawPath(Path().apply { moveTo(x, y - r); lineTo(x + r, y); lineTo(x, y + r); lineTo(x - r, y); close() }, colour)
+    val colour = MaterialTheme.colorScheme.primary
+    Canvas(modifier.width(196.dp).height(11.dp)) {
+        val u = size.height / 11f
+        val keys = 7
+        val wide = 12 * u
+        val from = (size.width - keys * wide) / 2
+        val foot = size.height - u
+        val path = Path()
+        repeat(keys) { i ->
+            val x = from + i * wide
+            path.moveTo(x, foot); path.lineTo(x + 2 * u, foot); path.lineTo(x + 2 * u, u)
+            path.lineTo(x + 10 * u, u); path.lineTo(x + 10 * u, 6.5f * u); path.lineTo(x + 5.7f * u, 6.5f * u)
+            path.moveTo(x + 2 * u, foot); path.lineTo(x + wide, foot)
+        }
+        drawPath(path, colour, style = Stroke(1.5f * u, join = StrokeJoin.Miter))
+        for ((a, b) in listOf(0f to from, size.width - from to size.width)) drawLine(colour.copy(alpha = .6f), Offset(a, foot), Offset(b, foot), 1.5f * u)
     }
 }
 
-/** The first letter of a name, in the typeface of the titles. */
+/** The picture of an author on a vase: black on clay for a Greek, and for a Roman clay on black. */
 @Composable
-fun Medallion(name: String, greek: Boolean, face: FontFamily) {
-    val colours = MaterialTheme.colorScheme
-    Box(
-        Modifier.size(44.dp).background(if (greek) colours.secondaryContainer else colours.tertiaryContainer, CircleShape).clearAndSetSemantics { },
-        Alignment.Center,
-    ) {
-        Text(
-            name.first { it.isLetter() }.uppercase(), fontFamily = face, fontSize = 21.sp,
-            color = if (greek) colours.onSecondaryContainer else colours.onTertiaryContainer,
-        )
+fun Medallion(motif: Motif?, greek: Boolean, size: Dp = 48.dp) {
+    val (ink, ground) = if (greek) Vase.glaze to Vase.clay else Vase.clay to Vase.ground
+    Canvas(Modifier.size(size)) {
+        val u = this.size.width / 64
+        drawCircle(ground)
+        drawCircle(ink, 29.5f * u, style = Stroke((if (greek) 1.2f else 1.6f) * u))
+        val side = 64 * .76f * u
+        motif?.draw(this, Offset((this.size.width - side) / 2, (this.size.width - side) / 2), side, ink, ground)
     }
 }
 

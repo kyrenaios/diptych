@@ -13,8 +13,8 @@ android {
         applicationId = "io.kyrenaios.diptych"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
         // Gradle -Pphone leaves out the emulator's
         ndk { abiFilters += if (project.hasProperty("phone")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }
     }

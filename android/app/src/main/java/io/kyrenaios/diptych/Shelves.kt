@@ -10,11 +10,13 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -81,8 +83,8 @@ fun ShelvesScreen(desk: Desk) {
                 item { Label("Continue reading") }
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(recent.take(8)) { i, r ->
-                            Cover(r, face, i == 0) { if (r.work == desk.reading?.work) desk.screens.clear() else desk.openFrom(r.work, r.name) }
+                        items(recent.take(8)) { r ->
+                            Cover(r, desk.motifs.of(r.author), authors.firstOrNull { it.name == r.author }?.greek ?: true) { if (r.work == desk.reading?.work) desk.screens.clear() else desk.openFrom(r.work, r.name) }
                         }
                     }
                 }
@@ -93,7 +95,7 @@ fun ShelvesScreen(desk: Desk) {
                 for (a in all) {
                     // An author may be in both groups
                     val id = "$title ${a.key}"
-                    item(id) { AuthorRow(a, face, a.key in favourites, { desk.favour(a.key) }) { open = if (open == id) null else id } }
+                    item(id) { AuthorRow(a, desk.motifs.of(a.name), a.key in favourites, { desk.favour(a.key) }) { open = if (open == id) null else id } }
                     if (open == id) items(a.works) { WorkRow(desk, it, under = true) }
                 }
             }
@@ -120,31 +122,32 @@ fun ShelvesScreen(desk: Desk) {
 @Composable
 private fun Label(text: String) = Text(text, Modifier.padding(start = 16.dp, top = 22.dp, bottom = 8.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
 
-/** A work that was read last, as if by its cover. */
+/** A work that was read last, as a picture on a vase. */
 @Composable
-private fun Cover(r: Recent, face: FontFamily, last: Boolean, onOpen: () -> Unit) {
-    val colours = MaterialTheme.colorScheme
-    val ink = if (last) colours.onPrimaryContainer else colours.onSurface
-    Surface(onOpen, Modifier.size(208.dp, 148.dp), shape = MaterialTheme.shapes.extraLarge, color = if (last) colours.primaryContainer else colours.surfaceContainerHigh) {
-        Box {
-            Text(
-                r.title.first { it.isLetterOrDigit() }.uppercase(), Modifier.align(Alignment.BottomEnd).offset((-10).dp, 22.dp).clearAndSetSemantics { },
-                ink.copy(alpha = .1f), fontFamily = face, fontSize = 150.sp, lineHeight = 150.sp,
-            )
-            Column(Modifier.padding(18.dp).fillMaxSize()) {
-                Text(r.author, color = ink.copy(alpha = .75f), fontFamily = Serif, fontStyle = FontStyle.Italic, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(r.title, Modifier.weight(1f), ink, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(shownName(r.name), color = ink.copy(alpha = .75f), fontFamily = Serif, fontSize = 16.sp, maxLines = 1)
+private fun Cover(r: Recent, motif: Motif?, greek: Boolean, onOpen: () -> Unit) {
+    val (ink, ground) = if (greek) Vase.glaze to Vase.clay else Vase.clay to Vase.ground
+    val words = if (greek) Vase.glaze else Vase.cream
+    Surface(onOpen, Modifier.size(216.dp, 168.dp), shape = MaterialTheme.shapes.extraLarge, color = ground) {
+        Box(Modifier.drawBehind {
+            val edge = 5.dp.toPx()
+            drawRoundRect(ink, Offset(edge, edge), Size(size.width - 2 * edge, size.height - 2 * edge), CornerRadius(23.dp.toPx()), Stroke(1.2.dp.toPx()))
+            val side = 72.dp.toPx()
+            motif?.draw(this, Offset(size.width - side - 16.dp.toPx(), size.height - side - 16.dp.toPx()), side, ink, ground)
+        }) {
+            Column(Modifier.padding(20.dp, 16.dp).fillMaxSize()) {
+                Text(r.author, color = words, fontFamily = Serif, fontStyle = FontStyle.Italic, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(r.title, Modifier.weight(1f), words, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(shownName(r.name), Modifier.widthIn(max = 92.dp), words, fontFamily = Serif, fontSize = 16.sp, maxLines = 2)
             }
         }
     }
 }
 
 @Composable
-private fun AuthorRow(author: Author, face: FontFamily, favourite: Boolean, onStar: () -> Unit, onOpen: () -> Unit) = ListItem(
+private fun AuthorRow(author: Author, motif: Motif?, favourite: Boolean, onStar: () -> Unit, onOpen: () -> Unit) = ListItem(
     { Text(author.name, style = MaterialTheme.typography.titleMedium) },
     Modifier.clickable(onClick = onOpen),
-    leadingContent = { Medallion(author.name, author.greek, face) },
+    leadingContent = { Medallion(motif, author.greek) },
     supportingContent = {
         val works = if (author.works.size == 1) author.works[0].title else "${author.works.size} works"
         Text("${if (author.greek) "Greek" else "Latin"} · $works", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -180,14 +183,15 @@ fun WorkScreen(desk: Desk) {
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (author != null) Text(author.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Serif, fontStyle = FontStyle.Italic, fontSize = 21.sp)
+                    if (author != null) Medallion(desk.motifs.of(author.name), author.greek, 88.dp)
+                    if (author != null) Text(author.name, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Serif, fontStyle = FontStyle.Italic, fontSize = 21.sp)
                     val size = when { work.title.length > 40 -> 23; work.title.length > 18 -> 28; else -> 36 }
                     Text(
                         work.title.uppercase(java.util.Locale.ROOT), Modifier.padding(top = 6.dp, bottom = 14.dp),
                         fontFamily = face, fontSize = size.sp, lineHeight = (size * 1.2f).sp, letterSpacing = 1.5.sp, textAlign = TextAlign.Center,
                     )
                     Ornament()
-                    Button({ desk.openFrom(work.id, null) }, Modifier.padding(top = 22.dp).widthIn(min = 260.dp).height(52.dp)) { Text("Read from the beginning") }
+                    Button({ desk.openFrom(work.id, null) }, Modifier.padding(top = 22.dp).widthIn(min = 260.dp).height(52.dp), colors = ButtonDefaults.buttonColors(Vase.clay, Vase.glaze)) { Text("Read from the beginning") }
                     var whole by rememberSaveable { mutableStateOf(false) }
                     if (work.summary.isNotEmpty()) Text(
                         work.summary,

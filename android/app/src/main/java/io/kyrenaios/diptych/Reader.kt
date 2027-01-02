@@ -92,7 +92,11 @@ fun ReaderScreen(desk: Desk) {
         }
     }
     val companions = @Composable {
-        if (flips) FilledTonalIconButton({ chosen = null; turned = !turned }) {
+        // The other side of the page is the other way of painting
+        if (flips) FilledIconButton(
+            { chosen = null; turned = !turned },
+            colors = if (turned) IconButtonDefaults.filledIconButtonColors(Vase.ground, Vase.clay) else IconButtonDefaults.filledIconButtonColors(Vase.clay, Vase.glaze),
+        ) {
             Icon(Icons.flip, if (turned) "Show the original" else "Show the translation")
         }
         // In the pane these close it again

@@ -1,3 +1,6 @@
 <resources>
-    <style name="Diptych" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Diptych" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+    </style>
+    <color name="page">#fcf4e8</color>
 </resources>

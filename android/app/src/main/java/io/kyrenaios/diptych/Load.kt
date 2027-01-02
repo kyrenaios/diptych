@@ -267,6 +267,7 @@ class LoadService : Service() {
         val flags = PendingIntent.FLAG_IMMUTABLE
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_download)
+            .setColor(0xffc9713d.toInt())
             .setContentTitle(load?.title ?: "Diptych")
             .setOngoing(true)
             .setOnlyAlertOnce(true)

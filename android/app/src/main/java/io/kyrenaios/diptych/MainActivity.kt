@@ -32,6 +32,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // No strip behind the buttons: every screen ends above them
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         val desk = (application as App).desk
         setContent { Theme { Whole(desk) } }
         // Not once more when the phone is only turned
@@ -58,28 +60,6 @@ class MainActivity : ComponentActivity() {
         if (Screen.Files !in desk.screens) desk.screens.add(Screen.Files)
         desk.import(uri)
     }
-}
-
-/** The phone's own colours, or before Android 12 a green of ours. */
-@Composable
-fun Theme(content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
-    val colours = when {
-        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
-        dark -> darkColorScheme(
-            primary = Color(0xff82d5c8), onPrimary = Color(0xff003731), primaryContainer = Color(0xff005048),
-            onPrimaryContainer = Color(0xff9ef2e4), secondary = Color(0xffb1ccc6), secondaryContainer = Color(0xff334b47),
-            onSecondaryContainer = Color(0xffcce8e2), background = Color(0xff0e1513), surface = Color(0xff0e1513),
-        )
-        else -> lightColorScheme(
-            primary = Color(0xff006a60), onPrimary = Color.White, primaryContainer = Color(0xff9ef2e4),
-            onPrimaryContainer = Color(0xff00201c), secondary = Color(0xff4a635f), secondaryContainer = Color(0xffcce8e2),
-            onSecondaryContainer = Color(0xff05201c), background = Color(0xfff4fbf8), surface = Color(0xfff4fbf8),
-        )
-    }
-    MaterialTheme(colours, typography = Letters, content = content)
 }
 
 @Composable

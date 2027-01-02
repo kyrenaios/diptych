@@ -283,7 +283,7 @@ impl Dictionary {
                 Some(at) => at,
                 None => {
                     let Some((head, brief)) = self.head(lang, entry)? else { continue };
-                    lemmas.push((brief, Lemma { entry, head, gloss, parses: Vec::new() }));
+                    lemmas.push((brief, Lemma { entry, head, gloss: unmarked(&gloss), parses: Vec::new() }));
                     lemmas.len() - 1
                 }
             };
@@ -341,6 +341,21 @@ impl Dictionary {
         let lang = if is_greek { "grc" } else { "la" };
         self.xml(lang, entry).map(|xml| senses(&xml)).unwrap_or_default()
     }
+}
+
+/// A gloss without the tags that some have from Perseus; a tag can be cut off at the end.
+fn unmarked(gloss: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for c in gloss.chars() {
+        match c {
+            '<' => inside = true,
+            '>' if inside => inside = false,
+            _ if !inside => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&").trim().to_string()
 }
 
 /// The (entry, gloss, parse) of "{64864101 9 mh=nis<TAB>wrath<TAB>fem acc sg}{...".
@@ -529,6 +544,13 @@ mod tests {
         assert_eq!((s[1].label.as_str(), text(1).as_str(), s[1].spans[0].style.italic), ("A", "wrath & more", true));
         assert_eq!((s[2].level, text(2).as_str()), (3, "of Achilles"));
         assert_eq!(head(MENIS), "μῆνις");
+    }
+
+    #[test]
+    fn a_gloss_has_no_tags() {
+        assert_eq!(unmarked("to be <foreign lang=\"greek\">ὁμόλογος</foreign>"), "to be ὁμόλογος");
+        assert_eq!(unmarked("wrath"), "wrath");
+        assert_eq!(unmarked("like <foreign lang=\"gre"), "like");
     }
 
     #[test]

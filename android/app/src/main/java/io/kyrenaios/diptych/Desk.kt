@@ -42,7 +42,12 @@ enum class Screen { Shelves, Work, Face, AddFace, Files, Help, Connect, About, L
 
 /** All that the app holds, for as long as it runs: the screens only show it. */
 class Desk(val context: Context) {
+    val motifs = Motifs(context)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    init {
+        scope.launch(Dispatchers.IO) { motifs.load() }
+    }
     val settings = Settings(context.getSharedPreferences("diptych", Context.MODE_PRIVATE))
     val faces = Faces(File(context.filesDir, "fonts"))
 

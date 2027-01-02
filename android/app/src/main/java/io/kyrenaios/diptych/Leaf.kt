@@ -426,7 +426,7 @@ private fun Side(
     modifier: Modifier,
 ) {
     val colours = MaterialTheme.colorScheme
-    val rule = colours.outlineVariant.copy(alpha = .6f)
+    val rule = colours.primary.copy(alpha = .4f)
     val original = TextStyle(
         fontFamily = look.original,
         fontSize = look.size.sp,

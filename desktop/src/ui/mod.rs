@@ -203,14 +203,22 @@ impl Ui {
     /// Apply the palette and the typefaces.
     pub fn restyle(&self) {
         let settings = self.settings.borrow();
-        adw::StyleManager::default().set_color_scheme(match theme::palette(&settings.palette) {
+        adw::StyleManager::default().set_color_scheme(match theme::palette(&settings.palette, true) {
+            _ if settings.palette == theme::FOLLOWING => adw::ColorScheme::Default,
             Some(p) if p.dark => adw::ColorScheme::ForceDark,
             Some(_) => adw::ColorScheme::ForceLight,
             None => adw::ColorScheme::Default,
         });
-        self.css.load_from_string(&theme::css(&settings, !buttons()));
+        self.css.load_from_string(&theme::css(&settings, !buttons(), adw::StyleManager::default().is_dark()));
         if let Some(s) = gtk::Settings::default() {
             s.set_gtk_font_name(Some(&format!("{} {}", settings.ui, settings.ui_size)));
+        }
+    }
+
+    /// The system turned dark or light.
+    pub fn follow(&self) {
+        if self.settings.borrow().palette == theme::FOLLOWING {
+            self.restyle();
         }
     }
 

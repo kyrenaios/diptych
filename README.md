@@ -13,8 +13,9 @@ The Greek and Latin classics on your desktop, each facing its translation.
 - Underline words or lines and add notes, your own or proposed by the AI
 - Save a question with its answer, to open again without the AI
 - Favorite authors and works
-- Solarized, Sepia, Nord and Gruvbox palettes, or the system's colours, and
-  your choice of typefaces, among them those of the Greek Font Society
+- Solarized (also dark or light as the system is), Sepia, Nord and Gruvbox
+  palettes, or the system's colours, and your choice of typefaces, among them
+  those of the Greek Font Society
 - Native GTK 4, and works offline apart from the AI
 
 The translations and notes are by the

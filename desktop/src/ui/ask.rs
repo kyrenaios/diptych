@@ -206,6 +206,8 @@ pub fn connect(ui: &Rc<Ui>) {
     let weak = Rc::downgrade(ui);
     adw::StyleManager::default().connect_dark_notify(move |_| {
         if let Some(ui) = weak.upgrade() {
+            ui.follow();
+            show_notes(&ui);
             super::annotate::refresh(&ui);
             repaint(&ui);
         }
